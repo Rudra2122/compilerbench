@@ -1,0 +1,22 @@
+name: performance-regression
+# Meaningful performance gating needs a dedicated, quiet machine (self-hosted runner labelled `perf-m3`),
+# not a shared CI VM. This workflow only runs there. Thresholds come from configs/regression_policy.json
+# plus the A/A noise calibration stored on that machine.
+on:
+  workflow_dispatch:
+  push: { branches: [main] }
+jobs:
+  perf:
+    runs-on: [self-hosted, macOS, ARM64, perf-m3]
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -r requirements-dev.txt -r requirements-analytics.txt
+      - run: make run-init export quant executorch
+      - run: python -m analytics.ingest --label "ci-${GITHUB_SHA::8}"
+      - name: Compare against the last accepted baseline
+        run: |
+          BASE=$(cat ~/.compilerbench/baseline_run_id)
+          CAND=$(cat runs/production/CURRENT)
+          python -m regression.detector compare --db analytics/storage/metrics.sqlite --base "$BASE" --cand "$CAND" \
+            --noise ~/.compilerbench/noise.json

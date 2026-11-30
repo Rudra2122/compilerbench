@@ -1,0 +1,15 @@
+# Core pipeline (MobileNetV2). Tested on Python 3.11 (macOS arm64); the V3 tooling was also run on Python 3.13 / Linux x86_64.
+# ExecuTorch releases are built against one torch version: change torch and executorch together.
+# The V1 TinyCNN pipeline has its own pins in v1_tinycnn/requirements-v1.txt.
+torch==2.14.0
+torchvision==0.29.0
+torchao==0.18.0
+executorch==1.5.1
+onnx==1.23.0
+onnxscript==0.7.2
+onnxruntime==1.30.0
+numpy==2.4.6
+pillow==12.3.0
+psutil>=5.9
+qai-hub==0.56.0
+coremltools==9.0; sys_platform == "darwin"

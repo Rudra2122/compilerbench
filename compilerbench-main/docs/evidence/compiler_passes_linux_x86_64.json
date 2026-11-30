@@ -1,0 +1,125 @@
+{
+  "passes": [
+    {
+      "name": "constant_fold",
+      "changed": 0,
+      "stats": {
+        "changed": 0,
+        "skipped": {}
+      },
+      "ms": 20.69236300008015
+    },
+    {
+      "name": "identity_elim",
+      "changed": 0,
+      "stats": {
+        "changed": 0
+      },
+      "ms": 19.1779960000531
+    },
+    {
+      "name": "conv_bn_fold",
+      "changed": 52,
+      "stats": {
+        "changed": 52,
+        "skipped": {}
+      },
+      "ms": 45.41538200010109
+    },
+    {
+      "name": "fuse_conv_act",
+      "changed": 35,
+      "stats": {
+        "changed": 35,
+        "skipped": {},
+        "by_activation": {
+          "Clip": 35
+        }
+      },
+      "ms": 22.854029999962222
+    },
+    {
+      "name": "dce",
+      "changed": 0,
+      "stats": {
+        "changed": 0,
+        "consts_removed": 70
+      },
+      "ms": 18.159469000011086
+    }
+  ],
+  "ops_before": {
+    "Conv": 52,
+    "BatchNormalization": 52,
+    "Constant": 70,
+    "Clip": 35,
+    "Add": 10,
+    "GlobalAveragePool": 1,
+    "Flatten": 1,
+    "Gemm": 1
+  },
+  "ops_after": {
+    "FusedConv": 35,
+    "Conv": 17,
+    "Add": 10,
+    "GlobalAveragePool": 1,
+    "Flatten": 1,
+    "Gemm": 1
+  },
+  "intermediate_before": {
+    "intermediate_tensors": 151,
+    "bytes_written": 78723840,
+    "bytes_read": 79589376,
+    "unknown_size": 0
+  },
+  "intermediate_after": {
+    "intermediate_tensors": 64,
+    "bytes_written": 27588224,
+    "bytes_read": 28453760,
+    "unknown_size": 0
+  },
+  "numeric_check": {
+    "ok": true,
+    "worst_tolerance_ratio": 0.0003349363370920246,
+    "n_feeds": 3
+  },
+  "threads": 1,
+  "latency_p50_ms": {
+    "original_ort_off": 13.922728,
+    "ours_ort_off": 12.7704295,
+    "original_ort_all": 5.9997165
+  },
+  "latency_p50_ci95_ms": {
+    "original_ort_off": [
+      13.8384055625,
+      14.0315506875
+    ],
+    "ours_ort_off": [
+      12.4862230125,
+      13.6364417
+    ],
+    "original_ort_all": [
+      5.86121305,
+      6.5240266625
+    ]
+  },
+  "ir_dumps": "/tmp/tmp9i8y6gna/ir",
+  "hardware": {
+    "machine": "x86_64",
+    "system": "Linux 6.18.44-fc-v880",
+    "processor": "x86_64",
+    "cpu_count": 2
+  },
+  "versions": {
+    "python": "3.13.18",
+    "numpy": "2.5.3",
+    "torch": "2.14.0",
+    "torchvision": "0.29.0",
+    "torchao": "0.18.0",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.29.0",
+    "executorch": "1.5.1",
+    "coremltools": "9.0",
+    "pillow": "12.3.0"
+  }
+}

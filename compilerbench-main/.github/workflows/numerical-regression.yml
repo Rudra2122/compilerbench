@@ -1,0 +1,17 @@
+name: numerical-regression
+# Runs when a runtime dependency changes: the numerical contracts and operator probes must still hold.
+on:
+  pull_request:
+    paths: ["requirements*.txt", "quantization/**", "validation/**", "compiler/**", "configs/validation_policy.json"]
+jobs:
+  numerics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest tests/unit/test_integer_conv.py tests/unit/test_validation.py tests/compiler tests/unit/test_preprocessing.py
+      - run: python -m validation.xnnpack_probe --out build/xnnpack_probe.json
+      - run: python -c "import json,sys; d=json.load(open('build/xnnpack_probe.json')); sys.exit(0 if d['all_passed'] else 1)"
