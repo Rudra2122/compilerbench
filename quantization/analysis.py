@@ -130,9 +130,13 @@ def read_ranges(cache_path) -> dict:
 
 def qstatic(pre, out, cache, per_channel=True, include=None, exclude=None):
     from onnxruntime.quantization import CalibrationMethod, QuantFormat, QuantType, quantize_static
+    from onnxruntime.quantization.quantize import load_tensors_data
+    # ORT checks that calibrate_method matches the method recorded in the cache; the ranges are
+    # already computed, so pass whatever method produced them (Percentile/Entropy in calib-sweep).
+    method = getattr(load_tensors_data(cache), "calibration_method", None) or CalibrationMethod.MinMax
     quantize_static(pre, out, None, calibration_cache_path=cache, quant_format=QuantFormat.QDQ,
                     per_channel=per_channel, activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8,
-                    calibrate_method=CalibrationMethod.MinMax, nodes_to_quantize=include or [],
+                    calibrate_method=method, nodes_to_quantize=include or [],
                     nodes_to_exclude=exclude or [],
                     extra_options={"WeightSymmetric": True, "ActivationSymmetric": False})
     return out
