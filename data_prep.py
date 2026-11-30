@@ -165,7 +165,7 @@ def extract_imagenetv2_variant(variant: str, dest: Path, *, expected_sha256=None
             print(f"[holdout] streaming {url} (attempt {attempt}/{retries})")
             with opener(url, timeout=timeout) as r:
                 hr = _HashingReader(r)
-                with tarfile.open(fileobj=hr, mode="r|gz") as t:
+                with tarfile.open(fileobj=hr, mode="r|*") as t:
                     for m in t:
                         parts = Path(m.name).parts
                         if not m.isfile() or len(parts) < 2 or parts[-2] not in want:
