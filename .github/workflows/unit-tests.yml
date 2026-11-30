@@ -1,0 +1,25 @@
+name: unit-tests
+on: [pull_request, push]
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -r requirements-ci.txt "mlx[cpu]" mlx-lm transformers tokenizers
+      - name: Unit, failure-injection, compiler, analytics tests (torch-dependent tests skip)
+        run: CB_NO_APP=1 python -m pytest tests -m "not hardware and not slow" --junitxml=build/junit.xml -o junit_family=xunit2
+      - name: Failure-validation matrix
+        if: always()
+        run: python tools/failure_matrix.py build/junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-reports, path: "build/junit.xml\ndocs/FAILURE_VALIDATION.md" }
+  kernels:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S kernels -B kernels/build -DCMAKE_BUILD_TYPE=Release && cmake --build kernels/build -j
+      - run: ./kernels/build/cb_kernel_test
+      - run: tools/inspect_asm.sh kernels/build

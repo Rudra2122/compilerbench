@@ -1,0 +1,122 @@
+{
+  "scenarios": {
+    "conv3x3": {
+      "passed": true,
+      "max_abs_err": 0.017890572547912598,
+      "max_lsb_vs_pt2e": 1.0,
+      "frac_elements_off_by_1lsb": 0.0003720238095238095,
+      "output_scale": 0.01789046637713909,
+      "output_zero_point": 6,
+      "n_inputs": 8,
+      "qparam_nodes": 5,
+      "delegated_subgraphs": 1,
+      "non_delegated_ops": 1
+    },
+    "pointwise": {
+      "passed": true,
+      "max_abs_err": 0.019130587577819824,
+      "max_lsb_vs_pt2e": 1.0,
+      "frac_elements_off_by_1lsb": 0.000647720025510204,
+      "output_scale": 0.01913049817085266,
+      "output_zero_point": -7,
+      "n_inputs": 8,
+      "qparam_nodes": 5,
+      "delegated_subgraphs": 1,
+      "non_delegated_ops": 1
+    },
+    "depthwise": {
+      "passed": true,
+      "max_abs_err": 0.02123159170150757,
+      "max_lsb_vs_pt2e": 1.0,
+      "frac_elements_off_by_1lsb": 0.0006178252551020407,
+      "output_scale": 0.021231554448604584,
+      "output_zero_point": -5,
+      "n_inputs": 8,
+      "qparam_nodes": 5,
+      "delegated_subgraphs": 1,
+      "non_delegated_ops": 1
+    },
+    "residual_add": {
+      "passed": true,
+      "max_abs_err": 0.029740452766418457,
+      "max_lsb_vs_pt2e": 1.0,
+      "frac_elements_off_by_1lsb": 0.0008769132653061224,
+      "output_scale": 0.029740359634160995,
+      "output_zero_point": 6,
+      "n_inputs": 8,
+      "qparam_nodes": 11,
+      "delegated_subgraphs": 1,
+      "non_delegated_ops": 1
+    },
+    "relu6": {
+      "passed": true,
+      "max_abs_err": 0.06576371192932129,
+      "max_lsb_vs_pt2e": 1.0,
+      "frac_elements_off_by_1lsb": 0.0005580357142857143,
+      "output_scale": 0.06576355546712875,
+      "output_zero_point": -8,
+      "n_inputs": 8,
+      "qparam_nodes": 7,
+      "delegated_subgraphs": 1,
+      "non_delegated_ops": 1
+    },
+    "conv_relu6": {
+      "passed": true,
+      "max_abs_err": 0.01989307999610901,
+      "max_lsb_vs_pt2e": 1.0,
+      "frac_elements_off_by_1lsb": 0.0002590880102040816,
+      "output_scale": 0.01989307627081871,
+      "output_zero_point": -18,
+      "n_inputs": 8,
+      "qparam_nodes": 7,
+      "delegated_subgraphs": 1,
+      "non_delegated_ops": 1
+    },
+    "extreme_input": {
+      "passed": true,
+      "max_abs_err": 0.9886245727539062,
+      "max_lsb_vs_pt2e": 1.0,
+      "frac_elements_off_by_1lsb": 0.0002391581632653061,
+      "output_scale": 0.9886207580566406,
+      "output_zero_point": 7,
+      "n_inputs": 8,
+      "qparam_nodes": 5,
+      "delegated_subgraphs": 1,
+      "non_delegated_ops": 1
+    },
+    "linear": {
+      "passed": true,
+      "max_abs_err": 0.0,
+      "max_lsb_vs_pt2e": 0.0,
+      "frac_elements_off_by_1lsb": 0.0,
+      "output_scale": 0.002529456978663802,
+      "output_zero_point": 2,
+      "n_inputs": 8,
+      "qparam_nodes": 5,
+      "delegated_subgraphs": 1,
+      "non_delegated_ops": 3
+    }
+  },
+  "all_passed": true,
+  "provenance": {
+    "platform": {
+      "machine": "x86_64",
+      "system": "Linux 6.18.44-fc-v880",
+      "processor": "x86_64",
+      "cpu_count": 2
+    },
+    "versions": {
+      "python": "3.13.18",
+      "numpy": "2.5.3",
+      "torch": "2.14.0",
+      "torchvision": "0.29.0",
+      "torchao": "0.18.0",
+      "onnx": "1.23.2",
+      "onnxruntime": "1.29.0",
+      "executorch": "1.5.1",
+      "coremltools": "9.0",
+      "pillow": "12.3.0"
+    },
+    "note": "Run in a Linux x86_64 cloud container during V3 development, NOT on the Apple M3. XNNPACK selects different microkernels on ARM64; re-run `python -m validation.xnnpack_probe` on the M3 before quoting this for the M3 results."
+  }
+}

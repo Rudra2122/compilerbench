@@ -1,0 +1,23 @@
+# The 16 questions, and what I can actually point to
+
+"Evidence" means a file or test in this repo. Where the answer depends on the M3 run
+that has not happened yet, the honest answer says so.
+
+1. **Why did dynamic INT8 slow down inference?** Measured per component: ConvInteger is 87–96% of the dynamic chain and 4–20x slower than QLinearConv on the same input; the dynamic range pass is 1–10%. My V2 explanation over-weighted the range pass. *RCA §1, x86; M3 pending.*
+2. **Why per-channel for MobileNetV2?** Depthwise channel ranges spread 32.9x (median) vs 5.1x pointwise; worst layer 2,207x, so a shared scale leaves its smallest channel ~0.06 int8 steps. Which layers actually cost accuracy comes from `quantization.analysis sensitivity`. *Mechanism measured; attribution pending M3.*
+3. **Why did entropy calibration lose 3.67 pp?** Not known yet. I found ORT's default entropy setup collapses to MinMax (one candidate threshold), calibrated with 2048/128 bins, and built an independent KL search to separate estimator bugs from calibration behaviour, plus a sweep over images × bins × seeds. *Pending M3.*
+4. **How do you know XNNPACK lowering is correct?** Each op pattern alone matches PT2E within 1 LSB with delegation verified; the contract only passes if model-level disagreements are near-ties within measured noise. *Ops: x86 evidence. Model level: pending.*
+5. **Why didn't you evaluate the fastest QNN model?** I stopped at latency. V3 reads the I/O quantization parameters from the compiled graph, quantizes inputs, checks output dtype, dequantizes, and compares with the float-I/O model and fp32 by sample ID. *Pending AI Hub.*
+6. **Is 356x meaningful?** Not as a headline. It is delegation (165x) times quantization (2.15x) against a reference-kernel baseline. V3 reports them separately.
+7. **What did you implement yourself?** The compiler IR and passes (BN folding, constant folding, DCE, fusion, cross-layer equalization), the integer reference, AdaRound, the NEON kernels, the LLM benchmark, and the run/contract/statistics/telemetry/regression/investigator infrastructure. Frameworks still do export, PTQ calibration, QAT fake-quant and lowering.
+8. **How do you know it ran on the NPU?** AI Hub per-layer compute-unit placement (all layers on NPU in V2). That is placement, not time share; V3 adds time share where the profile has per-layer times. For Core ML: MLComputePlan, i.e. the plan, not a trace.
+9. **Compute- or memory-bound?** LLM decode reads every weight once per token, so it is bandwidth-bound: the LLM benchmark reports decode GB/s against the measured sustained peak, and the int8 GEMV kernel is judged the same way. On the x86 VM without NEON the GEMV was conversion-bound (16–19% of bandwidth), which is why it needs the NEON path. MobileNetV2 layer-level roofline is not done. *M3 pending.*
+10. **How do you measure energy?** powermetrics interval averages integrated over the exact window, coverage reported, gross and idle-subtracted separately, SoC-level. *Pending M3.*
+11. **What happens after 30 minutes?** `experiments/sustained_power.py` answers it with per-window throughput and frequency/thermal correlation. *Pending M3.*
+12. **Reproducibility?** Run manifests with model/dataset/preprocessing hashes, ID-aligned references, atomic publication, dataset sha256 lock, 23+13 failure-injection tests.
+13. **What if the compiler produces wrong output?** Contracts fail the stage or block promotion; the report shows it; regression detection treats any correctness failure as a regression.
+14. **How do you detect regressions?** CI of the relative change of the quantile from raw samples, thresholds raised to 3x measured A/A noise, compatibility checks.
+15. **How does the investigator find a root cause?** It mostly doesn't claim one: it reports observed differences, hypotheses, and missing evidence; "confirmed" requires an ablation run. Numbers it states must exist in the evidence. 9 labelled scenarios incl. a prompt-injection log.
+16. **Remaining limitations?** docs/REMAINING_LIMITATIONS.md. Top one: the V3 numbers come from `run_m3.sh`; until it has run, only the method evidence exists.
+17. **Is your test set really held out?** The Imagenette test half is not (V2 tuned on all of val). The ImageNetV2 holdout is: collected after ImageNet, never seen by the weights or by any decision here, read once with `CB_FINAL_EVAL=1`, every access logged. It is small (~300 images), so I quote the paired Δ vs fp32 on it.
+18. **Did you try QAT / AdaRound / CLE?** Yes, all three on the same pipeline with paired statistics. CLE has a real trade-off on MobileNetV2: keeping ReLU6 exact costs float `Min` ops; the paper's ReLU swap changes the model. *Accuracy numbers pending M3.*

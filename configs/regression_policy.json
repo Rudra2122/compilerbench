@@ -1,0 +1,21 @@
+{
+  "_comment": "Starting thresholds (relative for latency/energy/memory, absolute pp for accuracy). Calibrate against observed A/A noise with `python -m regression.detector calibrate`; the effective threshold is max(policy, noise_k * observed_noise).",
+  "min_samples": 100,
+  "noise_k": 3.0,
+  "require_same": ["hardware_id", "model_sha256", "dataset_sha256", "mode"],
+  "metrics": {
+    "latency_p50_ms": {"kind": "relative", "threshold": 0.05},
+    "latency_p90_ms": {"kind": "relative", "threshold": 0.08},
+    "latency_p99_ms": {"kind": "relative", "threshold": 0.10},
+    "energy_mj_per_inference": {"kind": "relative", "threshold": 0.05},
+    "energy_incremental_mj_per_inference": {"kind": "relative", "threshold": 0.05},
+    "peak_memory_bytes": {"kind": "relative", "threshold": 0.10},
+    "rss_peak_mb": {"kind": "relative", "threshold": 0.10},
+    "top1_pct": {"kind": "absolute", "threshold": 1.0},
+    "agreement_vs_fp32_pct": {"kind": "absolute", "threshold": 1.0},
+    "correctness_passed": {"kind": "any_failure"},
+    "non_delegated_ops": {"kind": "absolute", "threshold": 0.5},
+    "layers_off_npu": {"kind": "absolute", "threshold": 0.5},
+    "size_bytes": {"kind": "relative", "threshold": 0.02}
+  }
+}
