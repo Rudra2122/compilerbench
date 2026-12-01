@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import argparse
 import json
+
+import numpy as np
 import sys
 from pathlib import Path
 
@@ -239,42 +241,76 @@ def main(argv=None):
         missing.append("bandwidth/kernel bullet (`./kernels/build/cb_bandwidth_peak --theoretical-gbs 102.4`)")
 
     # ---------------------------------------------------------------- LLM
-    llm = latest_llm()
-    if llm:
-        path, d = llm
-        md += [f"## On-device LLM (`{rel(path)}`)", "", "| Model | Prompt | Decode tok/s | TTFT ms | GB/s | % of measured GPU peak | Perplexity | Energy mJ/tok |",
-               "|---|---|---|---|---|---|---|---|"]
-        for mid, r in d["results"].items():
-            for L, s in r.get("summary", {}).items():
-                b = s.get("bandwidth") or {}
-                md.append(f"| {mid} | {L} | {s.get('decode_tps_p50') or 0:.1f} | {s.get('ttft_ms_p50') or 0:.0f} | "
-                          f"{b.get('achieved_gbs') or 0:.1f} | {b.get('pct_of_measured_peak') or 0:.0f}% | "
-                          f"{g(r, 'perplexity', 'value', default=float('nan')):.2f} | {g(r, 'energy', 'gross_mj_per_token', default='–')} |")
+    # Speed comes from the multi-rep benchmark runs (pooled across runs, range shown); energy comes from
+    # the --energy runs. An energy number is used only if, in that run, the model decoded at a speed
+    # within 20% of the benchmark median (the first M3 energy runs had bf16 and Llama decoding 2-3x
+    # slower than in the benchmark runs, so their mJ/token described a different operating point), and
+    # it is called reproducible only when two such runs agree within 10%.
+    llm_runs = [(r, load_json(r)) for r in sorted((ROOT / "runs" / "llm").glob("*/results.json"))]
+    llm_runs = [(r, d) for r, d in llm_runs if d and d.get("results")]
+    speed_runs = [(r, d) for r, d in llm_runs if not any(v.get("energy") for v in d["results"].values())]
+    energy_runs = [(r, d) for r, d in llm_runs if any(v.get("energy") for v in d["results"].values())]
+    if speed_runs:
+        L = "128"
+        stats = {}
+        for r, d in speed_runs:
+            for mid, v in d["results"].items():
+                reps = [x["decode_tps"] for x in v.get("runs", {}).get(L, []) if x.get("decode_tps")]
+                if len(reps) < 3:
+                    continue
+                st = stats.setdefault(mid, {"reps": [], "run_medians": [], "ppl": None, "spec": v.get("spec", {}),
+                                            "bw": [], "energy": [], "energy_rejected": []})
+                st["reps"] += reps
+                st["run_medians"].append(float(np.median(reps)))
+                st["ppl"] = g(v, "perplexity", "value") or st["ppl"]
+                bw = g(v, "summary", L, "bandwidth", "pct_of_measured_peak")
+                if bw:
+                    st["bw"].append(bw)
+        for r, d in energy_runs:
+            for mid, v in d["results"].items():
+                e, st = v.get("energy"), stats.get(mid)
+                if not e or not st or not e.get("gross_mj_per_token"):
+                    continue
+                dec = g(v, "summary", L, "decode_tps_p50")
+                med = float(np.median(st["reps"]))
+                rec = {"mj": e["gross_mj_per_token"], "run": rel(r), "decode_in_energy_run": dec}
+                (st["energy"] if dec and abs(dec / med - 1) <= 0.2 else st["energy_rejected"]).append(rec)
+        md += ["## On-device LLM", "",
+               f"Speed: {len(speed_runs)} benchmark run(s), {L}-token prompts, decode tok/s pooled over all reps "
+               "(per-run medians in brackets). Energy: SoC energy per generated token from the --energy runs, "
+               "kept only where decode in that run was within 20% of the benchmark median.", "",
+               "| Model | Decode tok/s | Per-run medians | % of GPU peak | Perplexity | Energy mJ/tok (kept) | Energy rejected |",
+               "|---|---|---|---|---|---|---|"]
+        for mid, st in stats.items():
+            md.append(f"| {mid} | {np.median(st['reps']):.1f} | {', '.join(f'{x:.0f}' for x in st['run_medians'])} | "
+                      f"{', '.join(f'{x:.0f}%' for x in st['bw']) or '–'} | {st['ppl'] or float('nan'):.2f} | "
+                      f"{', '.join(f'{x['mj']:.1f}' for x in st['energy']) or '–'} | "
+                      f"{', '.join(f'{x['mj']:.1f} (decode {x['decode_in_energy_run'] or 0:.0f} tok/s)' for x in st['energy_rejected']) or '–'} |")
         md.append("")
-        b16, b4 = d["results"].get("qwen05_mlx_bf16", {}), d["results"].get("qwen05_mlx_4bit", {})
-        common_L = sorted(set(g(b16, "summary", default={})) & set(g(b4, "summary", default={})), key=int)
-        Lk = common_L[0] if common_L else None
-        s16, s4b = g(b16, "summary", Lk), g(b4, "summary", Lk)
-        if s16 and s4b and s16.get("decode_tps_p50") and s4b.get("decode_tps_p50"):
-            p16, p4 = g(b16, "perplexity", "value"), g(b4, "perplexity", "value")
-            e16, e4 = g(b16, "energy", "gross_mj_per_token"), g(b4, "energy", "gross_mj_per_token")
-            man = load_json(path.parent / "manifest.json") or {}
-            ratio = s4b["decode_tps_p50"] / s16["decode_tps_p50"]
-            speed = f"{ratio:.1f}x faster than" if ratio >= 1 else f"{1 / ratio:.1f}x slower than"
-            text = (f"Benchmarked on-device LLM decode on {g(man, 'hardware', 'chip') or chip} with MLX: the 4-bit "
-                    f"{b4['spec']['model'].split('/')[-1]} ran {speed} bf16 ({s4b['decode_tps_p50']:.0f} vs "
-                    f"{s16['decode_tps_p50']:.0f} tok/s, {Lk}-token prompts)")
-            if p16 and p4:
-                corpus = "WikiText-2" if "wikitext" in str(man.get("text_source", "")).lower() else "held-out text"
-                text += f" at {100 * (p4 / p16 - 1):+.1f}% {corpus} perplexity"
-            if e16 and e4:
-                text += f" and {100 * (1 - e4 / e16):.0f}% less SoC energy per token"
-            bw4 = g(s4b, "bandwidth", "pct_of_measured_peak")
-            if bw4:
-                text += f", with decode at {bw4:.0f}% of the measured GPU memory bandwidth"
-            bullets.append((text, [rel(path)]))
+
+        def energy_ok(st):
+            e = [x["mj"] for x in st["energy"]]
+            return float(np.median(e)) if len(e) >= 2 and max(e) / min(e) <= 1.10 else None
+
+        b16, b8, b4 = (stats.get(k) for k in ("qwen05_mlx_bf16", "qwen05_mlx_8bit", "qwen05_mlx_4bit"))
+        if b16 and b4:
+            sp = lambda a, b: np.median(a["reps"]) / np.median(b["reps"])
+            ppl = lambda a: f"{100 * (a['ppl'] / b16['ppl'] - 1):+.1f}%" if a.get("ppl") and b16.get("ppl") else None
+            name = b4["spec"].get("model", "Qwen2.5-0.5B").split("/")[-1].replace("-4bit", "")
+            text = f"Benchmarked on-device LLM decode on {chip} with MLX ({name}, {len(b4['reps'])} reps over {len(b4['run_medians'])} runs per model): "
+            parts = []
+            if b8:
+                parts.append(f"8-bit decoded {sp(b8, b16):.1f}x faster than bf16 at {ppl(b8)} WikiText-2 perplexity")
+            parts.append(f"4-bit {sp(b4, b16):.1f}x faster at {ppl(b4)}")
+            text += "; ".join(parts)
+            e8, e4 = (energy_ok(b8) if b8 else None), energy_ok(b4)
+            if e8 and e4:
+                rel_e = 100 * (e4 / e8 - 1)
+                text += (f"; 4-bit used {abs(rel_e):.0f}% {'less' if rel_e < 0 else 'more'} SoC energy per token than "
+                         f"8-bit ({e4:.0f} vs {e8:.0f} mJ, reproduced in two runs)")
+            bullets.append((text, [rel(r) for r, _ in speed_runs] + [rel(r) for r, _ in energy_runs]))
         else:
-            missing.append("LLM bullet: needs qwen05_mlx_bf16 and qwen05_mlx_4bit results")
+            missing.append("LLM bullet: needs qwen05_mlx_bf16 and qwen05_mlx_4bit benchmark runs with >=3 reps")
     else:
         missing.append("LLM results (`python -m workloads.llm.bench`)")
 
