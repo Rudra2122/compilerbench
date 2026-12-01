@@ -1,0 +1,10 @@
+# Lightweight CI set: everything except the heavy torch/executorch stack. Tests needing torch skip themselves.
+numpy>=2.0
+onnx==1.23.0
+onnxruntime==1.30.0
+pillow>=10
+psutil>=5.9
+pytest>=8
+scipy>=1.11
+fastapi>=0.110
+httpx>=0.27

@@ -1,0 +1,3 @@
+-r requirements.txt
+pytest>=8
+scipy>=1.11          # only used to cross-check the McNemar implementation in tests

@@ -1,0 +1,29 @@
+{
+  "_comment": "Correctness contracts. A variant is only 'validated' (eligible for the README headline and for speedup claims) if every applicable contract passes. Thresholds are starting points; the justification for each is in docs/BENCHMARK_METHODOLOGY.md#correctness-contracts.",
+  "require_finite_outputs": true,
+  "require_matching_sample_ids": true,
+  "require_matching_output_shapes": true,
+  "expected_output_shape_tail": [1000],
+  "contracts": {
+    "fp32_export": {
+      "max_abs_logit_diff": 0.001,
+      "min_top1_agreement_pct": 100.0
+    },
+    "fp32_backend_lowering": {
+      "max_abs_logit_diff": 0.001,
+      "min_top1_agreement_pct": 100.0
+    },
+    "fp16_execution": {
+      "max_abs_logit_diff": 0.1,
+      "min_top1_agreement_pct": 99.0
+    },
+    "int8_quantization": {
+      "max_accuracy_drop_pp": 1.0,
+      "non_inferiority_margin_pp": 1.0
+    },
+    "int8_backend_lowering": {
+      "min_top1_agreement_pct": 99.0,
+      "require_explained_discrepancies": true
+    }
+  }
+}

@@ -14,3 +14,12 @@ v1_tinycnn/tinycnn_weights.pt
 v1_tinycnn/report_dynamo_export.sarif
 v1_tinycnn/litert_out/*tensor_correspondence_report.json
 v1_tinycnn/litert_out/*op_error_report.csv
+
+# v3
+runs/
+data/cache/
+results/.v3-*
+*.lock
+build/
+kernels/build/
+analytics/storage/*.sqlite

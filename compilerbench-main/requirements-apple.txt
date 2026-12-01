@@ -1,0 +1,6 @@
+# macOS / Apple Silicon only: Core ML stage, MLX LLM workload, WikiText parquet reader.
+coremltools==9.0
+mlx>=0.22
+mlx-lm>=0.21
+pandas>=2.2
+pyarrow>=16

@@ -1,0 +1,14 @@
+name: smoke-tests
+on:
+  pull_request:
+    paths: ["stage*.py", "common.py", "orchestration/**", "report.py", "backends/**", "benchmarks/**"]
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - run: make smoke
