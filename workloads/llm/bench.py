@@ -207,6 +207,19 @@ def main(argv=None):
             results[m["id"]]["errors"].append(f"load: {type(e).__name__}: {e}")
             print(f"[llm] {m['id']} unavailable: {e}")
 
+    # Warm-up: one short generation per model before anything is timed. The first call compiles and
+    # caches GPU kernels for that model's shapes and dtypes. Without it, a --reps 1 run (the energy
+    # runs) times the cold call: on the first M3 run bf16 and Llama-1B decoded 2-3x slower there,
+    # and llm_conditions ruled out root, the powermetrics sampler and co-resident models as the cause.
+    for mid, b in backends.items():
+        try:
+            g = b.generate(prompt_for(b, text, 32, offset=500), 32)
+            results[mid]["cold_first_call"] = {"decode_tps": g.decode_tps, "ttft_s": g.ttft_s}
+        except Exception as e:
+            results[mid]["errors"].append(f"warm-up: {type(e).__name__}: {e}")
+    print("[llm] cold first-call decode (excluded from results): " + ", ".join(
+        f"{mid} {(results[mid].get('cold_first_call') or {}).get('decode_tps') or 0:.1f} tok/s" for mid in backends))
+
     rng = random.Random(0)
     for L in args.prompt_lens:
         for rep in range(args.reps):

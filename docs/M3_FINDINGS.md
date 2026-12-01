@@ -67,10 +67,47 @@ mixed threading with SIMD. The honest number is the bandwidth one: 42.8 GB/s, 63
   (CI −1.0 to +2.6, n = 500). It changes about 1 in 15 individual predictions (93.4% agreement), so
   I don't call it identical to FP32, and with n = 500 I can't claim non-inferiority at 1 pp.
 
+## Deployment behaviour (experiments/deployment.py)
+
+* **Cold start:** Core ML on the Neural Engine takes about 3.9 s to load in a fresh process vs about
+  0.87 s for ONNX Runtime, then its first inference is 2 ms. PyTorch MPS loads in about 1.4 s but its
+  first inference takes about 160 ms (Metal kernel setup) vs 4 ms for ONNX Runtime.
+* **Batch 1 is the wrong place for the GPU:** PyTorch MPS takes about 7 ms per image at batch 1, slower
+  than ONNX Runtime on the CPU (3.0 ms) and 14x slower than the Neural Engine (0.5 ms). It only pays off
+  with batching: FP16 goes from 137 to 603 images/s between batch 1 and 16. ONNX Runtime on the CPU
+  doesn't gain from batching.
+* **Concurrency:** the Neural Engine saturates at about 2,240 images/s with a single client; more
+  clients only add waiting. ONNX Runtime INT8 gains about 29% going from 1 to 4 clients, then flattens.
+  PyTorch MPS doesn't scale at all: its latency doubles with each doubling of clients.
+* **Queueing knee:** with random arrivals into one ONNX Runtime INT8 worker, median queue time is
+  0.17 ms at 25% load, 30 ms at 90%, and the queue grows without bound at 110% (1.6 s median).
+* **No leaks** over 20 load/unload cycles for ONNX Runtime, Core ML or PyTorch MPS.
+* **Not quoted:** Core ML open-loop queue times at low load (2-3 ms) are probably my Python load
+  generator falling behind at 500+ requests/s, and PyTorch CPU's drop at batch 16 (32 images/s) is a
+  single unexplained measurement.
+
+## Regression noise (A/A)
+
+Three nominally identical runs on the M3 differ by up to 1.8% in p50 latency, 4.4% in p90 and 14.5%
+in p99. Those are now the detector's noise floors (`configs/regression_noise_m3.json`), and the two
+A/A comparisons raised 0 false regressions.
+
+## Energy-run slowdown: what I ruled out
+
+`experiments/llm_conditions.py` ran bf16, Llama-1B and 4-bit Qwen as my user and as root, each with
+and without powermetrics and with all models resident. None of those reproduces a 2-3x slowdown:
+bf16 ran at 80-83 tok/s in every condition. Running as root cost about 12% for Llama and 4-bit Qwen,
+which is real but small. The difference left is that the energy runs used `--reps 1`, and the
+benchmark had no warm-up generation, so that single timed call was each model's first call after
+loading. The benchmark now does one warm-up generation per model and records the cold first call
+separately, which tests this directly.
+
 ## Still open
 
-* bf16 and Llama-1B decoded 2-3x slower inside the energy runs; the 4-bit and 8-bit models didn't.
-  `experiments/llm_conditions.py` separates the candidate causes (running as root, the
-  powermetrics sampler, all models resident at once); the answer goes in `docs/M3_RESULTS.md`.
+
+* Whether the cold first call explains the energy-run slowdown: confirmed only once the warm-up
+  version of the energy run shows bf16 and Llama at benchmark speed.
+* Core ML energy per inference moved between two runs (FP32 CPU 20.2 vs 27.9 mJ, Neural Engine 2.5 vs
+  2.8 mJ), so I quote the Neural Engine advantage as 8-10x, not a single number.
 * 4-bit Qwen decode varied between runs (246 vs 208 tok/s). The slower run started right after
   8 minutes of GPU training, so heat is the likely cause, but that's one run each.

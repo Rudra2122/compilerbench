@@ -410,8 +410,17 @@ def main(argv=None):
                       for m in u.get("models", {}) if m in r_.get("models", {})]
             if ratios:
                 md.append("")
-                md.append(f"Root vs user, plain decode: median ratio {float(np.median(ratios)):.2f} "
-                          f"({'running as root slows decode' if max(ratios) < 0.8 else 'running as root is not the cause'}).")
+                med = float(np.median(ratios))
+                verdict = ("running as root slows decode enough to explain it" if max(ratios) < 0.8 else
+                           f"running as root costs about {100 * (1 - med):.0f}%: a contributor, not the 2-3x cause"
+                           if med < 0.95 else "running as root is not the cause")
+                md.append(f"Root vs user, plain decode: median ratio {med:.2f} ({verdict}).")
+        cold = [(mid, r["cold_first_call"]["decode_tps"]) for _, d in llm_runs
+                for mid, r in d["results"].items() if (r.get("cold_first_call") or {}).get("decode_tps")]
+        if cold:
+            md.append("")
+            md.append("Cold first call per model (now excluded from timing by a warm-up generation): " +
+                      ", ".join(f"{m} {t:.1f} tok/s" for m, t in cold) + ".")
         md.append("")
 
     # ---------------------------------------------------------------- A/A noise (§24)
