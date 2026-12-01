@@ -184,11 +184,20 @@ def main(argv=None):
         meth.append(f"AdaRound: {ada['nearest_ptq']['delta_pp']:+.2f} → {ada['adaround_ptq']['delta_pp']:+.2f} pp "
                     f"(weights verified bit-exact after ORT quantization: {g(ada, 'weight_check', 'layers_exact')}/"
                     f"{g(ada, 'weight_check', 'layers')} layers)")
-    qat = docs.get("quant_qat")
-    if qat and "vs_fp32" in qat:
-        meth.append(f"QAT (XNNPACK): {qat['vs_fp32']['delta_pp']:+.2f} pp vs fp32"
-                    + (f", {qat['vs_ptq_xnnpack_int8']['delta_pp']:+.2f} pp vs PTQ (McNemar p={qat['vs_ptq_xnnpack_int8']['mcnemar_p']:.2g})"
-                       if qat.get("vs_ptq_xnnpack_int8") else ""))
+    # QAT's own 1000-way delta vs the untrained fp32 model is inflated by the 10-class prior fine-tuning
+    # learns (first M3 run: +19.9 pp). Only QAT vs its fp32 control is a quantization result.
+    qc = docs.get("quant_qat_comparison")
+    qeff = g(qc, "quantization_effect_qat_vs_fp32_control")
+    if qc:
+        t1, t10 = qc.get("top1_1000way", {}), qc.get("top1_10way", {})
+        meth.append("QAT top-1 (1000-way / 10-way): " + ", ".join(
+            f"{k} {t1[k]:.2f}% / {t10.get(k, float('nan')):.2f}%" for k in t1))
+        if qeff:
+            meth.append(f"QAT quantization effect (QAT int8 vs the same recipe in fp32): {qeff['delta_pp']:+.2f} pp "
+                        f"{qeff['delta_ci95_pp']}, agreement {qeff['prediction_agreement_pct']:.1f}%, McNemar p={qeff['mcnemar_p']:.2g}")
+        else:
+            meth.append("QAT: no fp32 control yet, so no quantization effect is reported "
+                        "(`python -m quantization.qat --fp32-control`)")
     cle = docs.get("quant_cle")
     if cle and "baseline_per_tensor" in cle:
         meth.append(f"CLE per-tensor: baseline {cle['baseline_per_tensor']['delta_pp']:+.2f} pp, exact "
@@ -196,13 +205,14 @@ def main(argv=None):
                     f"ReLU variant {cle['cle_relu_per_tensor']['delta_pp']:+.2f} pp ({cle['cle_relu_per_tensor']['p50_ms_1T']:.2f} ms)")
     if meth:
         md += ["## Quantization methods (dev split)", ""] + [f"- {m}" for m in meth] + [""]
-    if ada and qat and "adaround_ptq" in ada and "vs_fp32" in qat:
+    if ada and qeff and "adaround_ptq" in ada:
         bullets.append((f"Compared PTQ, AdaRound, cross-layer equalization and QAT on one MobileNetV2 pipeline with paired "
                         f"statistics: AdaRound moved INT8 accuracy from {ada['nearest_ptq']['delta_pp']:+.2f} to "
-                        f"{ada['adaround_ptq']['delta_pp']:+.2f} pp vs FP32 and QAT reached {qat['vs_fp32']['delta_pp']:+.2f} pp",
-                        [src("quant_adaround"), src("quant_qat")]))
+                        f"{ada['adaround_ptq']['delta_pp']:+.2f} pp vs FP32; QAT INT8 was {qeff['delta_pp']:+.2f} pp vs "
+                        f"the identical fine-tuning recipe in FP32",
+                        [src("quant_adaround"), src("quant_qat_comparison")]))
     else:
-        missing.append("quantization-methods bullet: needs quant_adaround and quant_qat")
+        missing.append("quantization-methods bullet: needs quant_adaround and quant_qat_comparison with an fp32 control")
 
     # ---------------------------------------------------------------- bandwidth kernel
     bw = load_json(ROOT / "build" / "bandwidth_peak.json")
@@ -232,7 +242,7 @@ def main(argv=None):
     llm = latest_llm()
     if llm:
         path, d = llm
-        md += [f"## On-device LLM (`{rel(path)}`)", "", "| Model | Prompt | Decode tok/s | TTFT ms | GB/s | % of measured peak | Perplexity | Energy mJ/tok |",
+        md += [f"## On-device LLM (`{rel(path)}`)", "", "| Model | Prompt | Decode tok/s | TTFT ms | GB/s | % of measured GPU peak | Perplexity | Energy mJ/tok |",
                "|---|---|---|---|---|---|---|---|"]
         for mid, r in d["results"].items():
             for L, s in r.get("summary", {}).items():
@@ -261,7 +271,7 @@ def main(argv=None):
                 text += f" and {100 * (1 - e4 / e16):.0f}% less SoC energy per token"
             bw4 = g(s4b, "bandwidth", "pct_of_measured_peak")
             if bw4:
-                text += f", with decode at {bw4:.0f}% of measured memory bandwidth"
+                text += f", with decode at {bw4:.0f}% of the measured GPU memory bandwidth"
             bullets.append((text, [rel(path)]))
         else:
             missing.append("LLM bullet: needs qwen05_mlx_bf16 and qwen05_mlx_4bit results")

@@ -36,7 +36,7 @@ import time
 import numpy as np
 
 import common
-from orchestration.aihub import (FailureKind, Ledger, Orchestrator, Policy, QaiHubClient, StepFailure,
+from orchestration.aihub import (download_onnx, FailureKind, Ledger, Orchestrator, Policy, QaiHubClient, StepFailure,
                                  dequantize_outputs, qio_params_from_onnx, quantize_inputs, select_output,
                                  stack_outputs)
 from orchestration.atomic import atomic_save_npy, atomic_write_json
@@ -174,8 +174,7 @@ def main(argv=None):
             quant_model = orch.step("qnn_int8", "quantize", model=onnx_model, calibration_data=calib,
                                     weights_dtype=hub.QuantizeDtype.INT8, activations_dtype=hub.QuantizeDtype.INT8,
                                     name="cb_mnv2_quantize_w8a8")
-            qpath = run.path("models", "aihub_quantized.onnx")
-            quant_model.download(str(qpath))
+            qpath = download_onnx(quant_model, run.path("models", "aihub_quantized.onnx"))
             if "qnn_int8_qio" in args.variants:
                 try:
                     qio = qio_params_from_onnx(qpath)

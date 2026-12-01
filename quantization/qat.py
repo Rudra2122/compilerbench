@@ -22,6 +22,16 @@ so QAT here fine-tunes on data the model has already seen. That is normal for QA
 recovery, and it is why the evaluation is on val/holdout, never on train.
 
     python -m quantization.qat --steps 1500 --batch 32 --device cpu
+    python -m quantization.qat --fp32-control --device mps     # same recipe, no fake-quant
+    python -m quantization.qat --compare-only                  # QAT vs control from saved logits
+
+Why the control exists. The first M3 run reported QAT at 98.7% top-1, +19.9 pp over the
+fp32 model. That is not a quantization result. Fine-tuning the 1000-way head on images
+from only 10 classes teaches the model that the other 990 classes never occur; its
+top-1 among 1000 classes jumps whatever the precision. The quantization effect is QAT
+vs the SAME recipe trained in fp32 (`--fp32-control`), on the same images. The report
+also gives every model's top-1 restricted to the 10 Imagenette logits, which removes the
+990-class prior from the comparison with the untrained fp32 and PTQ models.
 """
 from __future__ import annotations
 
@@ -45,7 +55,7 @@ def main(argv=None):
     from torchao.quantization.pt2e.quantize_pt2e import convert_pt2e, prepare_qat_pt2e
 
     import common
-    from orchestration.atomic import atomic_save_npy, atomic_write_bytes
+    from orchestration.atomic import atomic_save_npy, atomic_write_bytes, atomic_write_json
     from orchestration.dataset import validate_count
     from stage4a_executorch import delegation_summary
     from validation.accuracy_stats import paired_compare
@@ -62,6 +72,10 @@ def main(argv=None):
     ap.add_argument("--split", default="dev", choices=["dev", "test", "holdout"])
     ap.add_argument("--eval-limit", type=int, default=None)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--fp32-control", action="store_true",
+                    help="train the identical recipe without fake-quant (the baseline QAT must be compared with)")
+    ap.add_argument("--compare-only", action="store_true",
+                    help="no training: compare saved QAT / control / PTQ / fp32 logits")
     args = ap.parse_args(argv)
     for k in ("steps", "batch"):
         validate_count(k, getattr(args, k), allow_none=False)
@@ -69,6 +83,8 @@ def main(argv=None):
 
     run = common.run()
     run.load_stage_result("stage2a_onnx")
+    if args.compare_only:
+        return compare(run, args.split, args.eval_limit)
     train = common.load_split("qat_train")
     model = common.get_model()
     common.verify_model(model)
@@ -78,8 +94,11 @@ def main(argv=None):
     x_ex = torch.from_numpy(common.normalize(np.asarray(train.x[:args.batch])))
     B = torch.export.Dim("batch", min=1, max=4096)
     ep = torch.export.export(model.train(), (x_ex,), dynamic_shapes={"x": {0: B}})
-    q = XNNPACKQuantizer().set_global(get_symmetric_quantization_config(is_per_channel=True, is_qat=True))
-    pm = prepare_qat_pt2e(ep.module(), q)
+    if args.fp32_control:
+        pm = ep.module()                                  # identical graph and loop, no fake-quant
+    else:
+        q = XNNPACKQuantizer().set_global(get_symmetric_quantization_config(is_per_channel=True, is_qat=True))
+        pm = prepare_qat_pt2e(ep.module(), q)
 
     dev = torch.device(args.device)
     try:
@@ -97,7 +116,7 @@ def main(argv=None):
     for step in range(args.steps):
         if step == freeze_bn:
             P.move_exported_model_to_eval(pm)            # BN uses running stats from here on
-        if step == freeze_obs:
+        if step == freeze_obs and not args.fp32_control:
             pm.apply(P.disable_observer)                 # quantization ranges fixed from here on
         idx = rng.choice(n, size=min(args.batch, n), replace=False)
         xb = common.normalize(np.asarray(train.x[np.sort(idx)]))
@@ -119,6 +138,18 @@ def main(argv=None):
 
     P.move_exported_model_to_eval(pm)
     pm.to("cpu")
+    if args.fp32_control:
+        with torch.no_grad():
+            res, logits, ids = common.evaluate(lambda xb: pm(torch.from_numpy(xb)).numpy(),
+                                               split=args.split, limit=args.eval_limit)
+        atomic_save_npy(run.path("profiles", f"qat_fp32_control_{args.split}_logits.npy"), logits)
+        atomic_write_json(run.path("profiles", f"qat_fp32_control_{args.split}_ids.json"), {"ids": ids})
+        print(f"[qat-control] fp32 fine-tuned top1 {res['top1']:.2f}%  vs untrained fp32 {res['vs_fp32']['delta_pp']:+.2f} pp")
+        common.save_result(common.result_name("quant_qat_fp32_control", args.split), {
+            "config": vars(args), "device_used": str(dev), "train_images": len(train), "training_log": log, **res,
+            "note": "same recipe as QAT without fake-quant: the baseline that isolates the quantization effect"})
+        compare(run, args.split, args.eval_limit)
+        return
     cm = convert_pt2e(pm)
     x1 = torch.from_numpy(common.example_input())
     edge = to_edge_transform_and_lower(torch.export.export(cm, (x1,)), partitioner=[XnnpackPartitioner()])
@@ -129,6 +160,7 @@ def main(argv=None):
     res, logits, ids = common.evaluate(lambda xb: mod.forward((torch.from_numpy(xb),))[0].numpy(),
                                        split=args.split, limit=args.eval_limit)
     atomic_save_npy(run.path("profiles", f"qat_{args.split}_logits.npy"), logits)
+    atomic_write_json(run.path("profiles", f"qat_{args.split}_ids.json"), {"ids": ids})
     ref = common.reference_logits(args.split, ids)
     labels = common.load_split(args.split, args.eval_limit).y
     contract = evaluate_contract("int8_quantization", "xnnpack_int8_qat", cand_logits=logits, ref_logits=ref,
@@ -154,7 +186,76 @@ def main(argv=None):
         "config": vars(args), "device_used": str(dev), "train_images": len(train), "training_log": log,
         "delegation": deleg, **res, "contract": contract.to_dict(), "promotion": promotion_status([contract]),
         "vs_ptq_xnnpack_int8": vs_ptq,
-        "note": "QAT fine-tunes on Imagenette train (a subset of ImageNet train the weights already saw)"})
+        "note": ("QAT fine-tunes the 1000-way head on 10-class data, so its 1000-way top-1 vs the untrained "
+                 "fp32 model mostly measures the learned 10-class prior, not quantization. Quote "
+                 "quant_qat_comparison (QAT vs the fp32 control) instead.")})
+    compare(run, args.split, args.eval_limit)
+
+
+def _restrict(logits: np.ndarray, keep: list[int]) -> np.ndarray:
+    """Logits with every class outside `keep` pushed far below: argmax is over `keep` only."""
+    out = np.full_like(logits, -1e9)
+    out[:, keep] = logits[:, keep]
+    return out
+
+
+def compare(run, split: str, limit=None) -> dict | None:
+    """QAT vs its fp32 control (the quantization effect), plus 10-class-restricted top-1 for all models.
+
+    Uses logits already saved by stage 4a (PTQ), QAT and the control, aligned by sample ID."""
+    import common
+    from orchestration.dataset import IMAGENETTE_TO_IMAGENET
+    from validation.accuracy_stats import paired_compare
+
+    def load(stem):
+        lp, ip = run.path("profiles", f"{stem}_logits.npy"), run.path("profiles", f"{stem}_ids.json")
+        try:
+            lg = np.load(lp)
+        except FileNotFoundError:
+            return None
+        try:
+            ids = json.loads(open(ip).read())["ids"]
+        except FileNotFoundError:
+            ids = common.load_split(split, limit).ids     # older runs: evaluate() returns split order
+        if len(ids) != len(lg):
+            raise ValueError(f"{stem}: {len(ids)} ids vs {len(lg)} logit rows")
+        return dict(zip(ids, lg))
+
+    models = {"qat_int8": load(f"qat_{split}"), "fp32_control": load(f"qat_fp32_control_{split}"),
+              "ptq_int8": load("stage4a_xnnpack_int8") if split == "dev" else None}
+    models = {k: v for k, v in models.items() if v}
+    if "qat_int8" not in models:
+        print("[qat-compare] no QAT logits yet")
+        return None
+    s = common.load_split(split, limit)
+    lab = dict(zip(s.ids, s.y))
+    ids = [i for i in s.ids if all(i in m for m in models.values())]
+    ref = common.reference_logits(split, ids)
+    y = np.array([lab[i] for i in ids])
+    keep = sorted(set(IMAGENETTE_TO_IMAGENET.values()))
+    M = {"fp32_pretrained": ref, **{k: np.stack([v[i] for i in ids]) for k, v in models.items()}}
+    out = {"split": split, "n": len(ids),
+           "top1_1000way": {k: float((v.argmax(1) == y).mean() * 100) for k, v in M.items()},
+           "top1_10way": {k: float((_restrict(v, keep).argmax(1) == y).mean() * 100) for k, v in M.items()}}
+    if "fp32_control" in M:
+        out["quantization_effect_qat_vs_fp32_control"] = paired_compare(M["fp32_control"], M["qat_int8"], y)
+        out["quantization_effect_qat_vs_fp32_control_10way"] = paired_compare(
+            _restrict(M["fp32_control"], keep), _restrict(M["qat_int8"], keep), y)
+    if "ptq_int8" in M:
+        out["qat_vs_ptq_10way"] = paired_compare(_restrict(M["ptq_int8"], keep), _restrict(M["qat_int8"], keep), y)
+    out["note"] = ("1000-way top-1 of fine-tuned models is inflated by the 10-class prior they learn. The "
+                   "quantization effect is QAT vs fp32_control (same recipe, same images). 10-way top-1 "
+                   "compares all models with the 990-class prior removed.")
+    print("[qat-compare] top-1 1000-way " + ", ".join(f"{k} {v:.2f}%" for k, v in out["top1_1000way"].items()))
+    print("[qat-compare] top-1 10-way   " + ", ".join(f"{k} {v:.2f}%" for k, v in out["top1_10way"].items()))
+    e = out.get("quantization_effect_qat_vs_fp32_control")
+    if e:
+        print(f"[qat-compare] quantization effect (QAT int8 - fp32 control): {e['delta_pp']:+.2f} pp "
+              f"{e['delta_ci95_pp']}, agreement {e['prediction_agreement_pct']:.1f}%, McNemar p={e['mcnemar_p']:.3g}")
+    else:
+        print("[qat-compare] no fp32 control yet: run `python -m quantization.qat --fp32-control`")
+    common.save_result(common.result_name("quant_qat_comparison", split), out)
+    return out
 
 
 if __name__ == "__main__":

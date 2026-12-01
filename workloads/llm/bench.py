@@ -10,8 +10,10 @@ For each model:
     p50/p90 (MLX), repeated --reps times with models interleaved per round
   * decode memory-bandwidth utilization: every decode step reads all weights (plus the KV
     cache), so  achieved GB/s = (weight_bytes + kv_bytes_per_token) * decode_tps.  Reported
-    against the MEASURED sustained read bandwidth from kernels/cb_bandwidth_peak (file given
-    with --bandwidth-json) and, separately, against the 102.4 GB/s datasheet figure.
+    against the MEASURED GPU read bandwidth (MLX reduction over 1 GiB; decode runs on the GPU),
+    the CPU-thread peak from kernels/cb_bandwidth_peak (--bandwidth-json), and the 102.4 GB/s
+    datasheet figure. The first M3 run compared GPU decode with the CPU-thread peak and got
+    102-123%: the reference was wrong, not the decode.
   * quality (MLX): perplexity on a fixed WikiText-2 test slice, and greedy-token agreement
     with the bf16 model on fixed prompts, so a quantized model's speed is never quoted
     without its quality cost
@@ -48,13 +50,41 @@ def kv_bytes_per_token(cfg: dict, context: int) -> int | None:
     return int(2 * L * kvh * hd * context * 2)
 
 
-def bandwidth_utilization(weight_bytes, kv_bytes, decode_tps, measured_peak_gbs=None, theoretical_gbs=THEORETICAL_M3_GBS):
+def measure_gpu_read_peak(gib: float = 1.0, reps: int = 10) -> dict | None:
+    """Sustained GPU read bandwidth, measured with MLX: best of `reps` full reductions of a
+    `gib` GiB float32 array (much larger than the SLC). MLX and Ollama both decode on the GPU
+    (Metal), and the GPU reaches a higher read bandwidth than CPU threads on the same SoC,
+    so decode GB/s is compared with this number, not with the CPU-thread peak from
+    kernels/cb_bandwidth_peak. Returns None without MLX."""
+    try:
+        import mlx.core as mx
+    except Exception:
+        return None
+    n = int(gib * (1 << 30) // 4)
+    a = mx.random.uniform(shape=(n,), dtype=mx.float32)
+    mx.eval(a)
+    for _ in range(2):
+        mx.eval(mx.sum(a))
+    ts = []
+    for _ in range(reps):
+        t0 = time.perf_counter()
+        mx.eval(mx.sum(a))
+        ts.append(time.perf_counter() - t0)
+    del a
+    return {"gbs": n * 4 / min(ts) / 1e9, "gbs_median": n * 4 / float(np.median(ts)) / 1e9,
+            "bytes": n * 4, "reps": reps, "method": "mlx.sum over a float32 array, best of reps"}
+
+
+def bandwidth_utilization(weight_bytes, kv_bytes, decode_tps, measured_peak_gbs=None, theoretical_gbs=THEORETICAL_M3_GBS,
+                          cpu_peak_gbs=None):
+    """measured_peak_gbs: the peak of the agent that runs decode (GPU for MLX/Ollama)."""
     if not weight_bytes or not decode_tps:
         return None
     per_tok = weight_bytes + (kv_bytes or 0)
     gbs = per_tok * decode_tps / 1e9
     return {"bytes_per_token": per_tok, "achieved_gbs": gbs,
             "pct_of_measured_peak": 100 * gbs / measured_peak_gbs if measured_peak_gbs else None,
+            "pct_of_cpu_thread_peak": 100 * gbs / cpu_peak_gbs if cpu_peak_gbs else None,
             "pct_of_theoretical": 100 * gbs / theoretical_gbs if theoretical_gbs else None,
             "note": "lower bound on traffic: activations, embedding gathers and cache effects are not counted"}
 
@@ -136,19 +166,23 @@ def main(argv=None):
     models = [m for m in cfg["models"] if (m["id"] in args.models if args.models else m.get("enabled", True))]
     if not models:
         raise SystemExit("no models selected")
-    peak = None
+    cpu_peak = None
     if args.bandwidth_json.exists():
-        peak = json.loads(args.bandwidth_json.read_text())["measured_peak_gbs"]["read"]
-    else:
-        print(f"[llm] {args.bandwidth_json} missing: run `make bandwidth-peak` first; bandwidth % vs measured peak "
-              "will be omitted")
+        cpu_peak = json.loads(args.bandwidth_json.read_text())["measured_peak_gbs"]["read"]
+    gpu = measure_gpu_read_peak()
+    peak = gpu["gbs"] if gpu else None
+    print(f"[llm] measured read peak: GPU {peak or 0:.1f} GB/s (MLX), CPU threads {cpu_peak or 0:.1f} GB/s, "
+          f"datasheet {THEORETICAL_M3_GBS} GB/s")
+    if peak is None:
+        print("[llm] MLX unavailable: % of measured peak omitted (the CPU-thread peak is not the right reference)")
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     out_dir = ROOT / "runs" / "llm" / run_id
     out_dir.mkdir(parents=True)
     commit, dirty = git_state(ROOT)
     manifest = {"run_id": run_id, "git_commit": commit, "git_dirty": dirty, "hardware": hardware_info(),
                 "runtime_versions": runtime_versions(), "args": {k: str(v) for k, v in vars(args).items()},
-                "models": models, "measured_read_peak_gbs": peak}
+                "models": models, "measured_read_peak_gbs": peak, "gpu_read_peak": gpu,
+                "cpu_thread_read_peak_gbs": cpu_peak}
     for pkg in ("mlx", "mlx-lm", "pandas"):
         try:
             from importlib.metadata import version
@@ -212,7 +246,8 @@ def main(argv=None):
                                "decode_tps_range": [float(min(dec)), float(max(dec))] if dec else None,
                                "prefill_tps_p50": float(np.median(pre)) if pre else None,
                                "ttft_ms_p50": float(np.median(ttft) * 1000) if ttft else None,
-                               "bandwidth": bandwidth_utilization(weight_bytes, kv, med_dec, peak)}
+                               "bandwidth": bandwidth_utilization(weight_bytes, kv, med_dec, peak,
+                                                                  cpu_peak_gbs=cpu_peak)}
 
     # quality: perplexity and agreement with the reference model of the same family
     for mid, b in backends.items():
@@ -266,7 +301,7 @@ def main(argv=None):
         s = r.get("summary", {}).get(str(args.prompt_lens[0]), {})
         bw = s.get("bandwidth") or {}
         print(f"  {mid:24s} decode {s.get('decode_tps_p50') or 0:7.1f} tok/s  "
-              f"BW {bw.get('achieved_gbs') or 0:5.1f} GB/s ({bw.get('pct_of_measured_peak') or 0:4.0f}% of measured)  "
+              f"BW {bw.get('achieved_gbs') or 0:5.1f} GB/s ({bw.get('pct_of_measured_peak') or 0:4.0f}% of GPU peak, {bw.get('pct_of_theoretical') or 0:3.0f}% of datasheet)  "
               f"ppl {((r.get('perplexity') or {}).get('value') or float('nan')):.2f}  "
               f"energy {(r.get('energy') or {}).get('gross_mj_per_token') or '-'} mJ/tok")
     return out_dir

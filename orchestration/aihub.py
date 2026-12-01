@@ -333,3 +333,36 @@ def dequantize_outputs(q: np.ndarray, p: dict) -> np.ndarray:
         raise StepFailure(FailureKind.OUTPUT_CONTRACT, "qio",
                           f"quantized output dtype {q.dtype} != expected {p['dtype']}; refusing to dequantize")
     return dequantize(q, p["scale"], p["zero_point"])
+
+
+def download_onnx(model, dest) -> "Path":
+    """Download an AI Hub ONNX model and return the path of the .onnx file.
+
+    AI Hub may append its own extension and ship the model as a zip (model.onnx plus
+    external-data files): asking for "q.onnx" can produce "q.onnx.onnx.zip". The zip is
+    extracted next to `dest` (member names checked: no absolute paths, no "..") and the
+    single .onnx inside is returned, with its external data alongside it.
+    """
+    import zipfile
+    from pathlib import Path
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    got = model.download(str(dest))
+    cands = [Path(got)] if got else []
+    cands += [dest] + sorted(dest.parent.glob(dest.name + "*"))
+    path = next((p for p in cands if p.is_file()), None)
+    if path is None:
+        raise StepFailure(FailureKind.CONFIG, "download", f"AI Hub download produced no file near {dest}")
+    if not zipfile.is_zipfile(path):
+        return path
+    out = dest.parent / (dest.stem + "_unzipped")
+    with zipfile.ZipFile(path) as z:
+        for n in z.namelist():
+            if n.startswith("/") or ".." in Path(n).parts:
+                raise StepFailure(FailureKind.CONFIG, "download", f"unsafe member in {path.name}: {n}")
+        z.extractall(out)
+    onnx_files = sorted(p for p in out.rglob("*.onnx") if p.is_file())
+    if len(onnx_files) != 1:
+        raise StepFailure(FailureKind.CONFIG, "download",
+                          f"expected one .onnx in {path.name}, found {[p.name for p in onnx_files]}")
+    return onnx_files[0]

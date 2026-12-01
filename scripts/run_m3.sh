@@ -72,7 +72,7 @@ step stage4a        $PY stage4a_executorch.py
 step stage6         $PY stage6_apple.py
 
 # ------------------------------------------------------------------ mechanisms and quantization methods
-RUN_DIR="runs/production/$(cat runs/production/CURRENT)"
+RUN_DIR="runs/production/$(cat runs/production/CURRENT 2>/dev/null || echo not-initialized)"
 step dyn_breakdown  $PY -m experiments.dynamic_int8_breakdown --out "$RUN_DIR/profiles/dynamic_breakdown.json"
 step q_weights      $PY -m quantization.analysis weights
 step q_groups       $PY -m quantization.analysis groups
@@ -84,6 +84,8 @@ step q_biascorr     $PY -m quantization.analysis bias-correction
 step q_cle          $PY -m quantization.analysis cle
 step adaround       $PY -m quantization.adaround --iters 1000 --n-images 64
 step qat            $PY -m quantization.qat --steps 1500 --batch 32 --device cpu
+step qat_control    $PY -m quantization.qat --fp32-control --steps 1500 --batch 32 --device mps
+step qat_compare    $PY -m quantization.qat --compare-only
 step passes         $PY -m benchmarks.compiler_pass_bench --out "$RUN_DIR/profiles/compiler_passes.json"
 
 # ------------------------------------------------------------------ kernels and bandwidth (the resume's bandwidth claim)
