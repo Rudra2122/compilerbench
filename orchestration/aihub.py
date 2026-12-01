@@ -366,3 +366,27 @@ def download_onnx(model, dest) -> "Path":
         raise StepFailure(FailureKind.CONFIG, "download",
                           f"expected one .onnx in {path.name}, found {[p.name for p in onnx_files]}")
     return onnx_files[0]
+
+
+def interpret_qio_output(values: list, n_expected: int, p: dict, classes=1000, step="qio") -> tuple[np.ndarray, dict]:
+    """Logits from a --quantize_io model's outputs. AI Hub returned float32 on the M3 run, which is either
+    raw 8-bit codes stored as float ("codes": dequantize) or values already dequantized ("dequantized":
+    use as is). Decided from the data and recorded; anything else is "float_off_grid" with the error."""
+    from quantization.reference.int8 import dequantize
+    raw = stack_outputs(values, n_expected, classes=classes, step=step)
+    dt = np.dtype(p["dtype"]); info = np.iinfo(dt)
+    scale, zp = float(p["scale"]), float(p["zero_point"])
+    if raw.dtype == dt:
+        return dequantize(raw, scale, zp), {"form": "native_8bit", "returned_dtype": str(raw.dtype)}
+    if raw.dtype.kind not in "fiu":
+        raise StepFailure(FailureKind.OUTPUT_CONTRACT, step, f"unexpected output dtype {raw.dtype}")
+    r = raw.astype(np.float64)
+    if np.abs(r - np.round(r)).max() < 1e-6 and r.min() >= info.min and r.max() <= info.max:
+        return dequantize(np.round(r).astype(dt), scale, zp), {"form": "codes", "returned_dtype": str(raw.dtype)}
+    g = r / scale + zp
+    err = float(np.abs(g - np.round(g)).max())
+    meta = {"returned_dtype": str(raw.dtype), "grid_error_steps": err, "grid_range": [float(g.min()), float(g.max())]}
+    if err < 1e-2 and g.min() >= info.min - 0.5 and g.max() <= info.max + 0.5:
+        return r.astype(np.float32), {"form": "dequantized", **meta}
+    return r.astype(np.float32), {"form": "float_off_grid", **meta,
+                                  "warning": "outputs not on the graph's output grid: AI Hub's output scale/zero-point differ"}

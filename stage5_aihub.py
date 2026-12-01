@@ -36,7 +36,7 @@ import time
 import numpy as np
 
 import common
-from orchestration.aihub import (download_onnx, FailureKind, Ledger, Orchestrator, Policy, QaiHubClient, StepFailure,
+from orchestration.aihub import (download_onnx, interpret_qio_output, FailureKind, Ledger, Orchestrator, Policy, QaiHubClient, StepFailure,
                                  dequantize_outputs, qio_params_from_onnx, quantize_inputs, select_output,
                                  stack_outputs)
 from orchestration.atomic import atomic_save_npy, atomic_write_json
@@ -224,10 +224,12 @@ def main(argv=None):
                                 name=f"cb_mnv2_{name}_infer")
             oname, vals = select_output(outputs, args.output_name)
             if name == "qnn_int8_qio":
-                q = stack_outputs(vals, len(eval_ids), dtype=qio["output"]["dtype"])
                 t0 = time.perf_counter()
-                logits = dequantize_outputs(q, qio["output"])
-                t_dq = (time.perf_counter() - t0) / len(q) * 1000
+                logits, form = interpret_qio_output(vals, len(eval_ids), qio["output"])
+                t_dq = (time.perf_counter() - t0) / len(logits) * 1000
+                print(f"     qio output form: {form}")
+                row["qio_output_form"] = form
+                q = np.round(logits / qio["output"]["scale"] + qio["output"]["zero_point"])
                 row["qio_params"] = qio
                 row["host_conversion_ms_per_image"] = {"quantize_input": t_q, "dequantize_output": t_dq}
                 if row.get("inference_ms") is not None:

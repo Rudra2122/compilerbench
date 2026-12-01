@@ -18,7 +18,7 @@ pytestmark = [pytest.mark.hardware, pytest.mark.skipif(os.environ.get("CB_HARDWA
 def test_quantize_io_contract_on_tiny_model(tmp_path):
     hub = pytest.importorskip("qai_hub")
     torch = pytest.importorskip("torch")
-    from orchestration.aihub import (Ledger, download_onnx, Orchestrator, QaiHubClient, dequantize_outputs, qio_params_from_onnx,
+    from orchestration.aihub import (Ledger, download_onnx, interpret_qio_output, Orchestrator, QaiHubClient, dequantize_outputs, qio_params_from_onnx,
                                      quantize_inputs, select_output, stack_outputs)
     device = hub.Device(os.environ.get("CB_AIHUB_DEVICE", "Samsung Galaxy S24 (Family)"))
     m = torch.nn.Sequential(torch.nn.Conv2d(3, 4, 3), torch.nn.ReLU(), torch.nn.AdaptiveAvgPool2d(1),
@@ -36,5 +36,6 @@ def test_quantize_io_contract_on_tiny_model(tmp_path):
     of = stack_outputs(select_output(o.step("float", "inference", model=f, device=device, inputs={"image": xs}), None)[1], 8)
     oq = select_output(o.step("qio", "inference", model=qi, device=device,
                               inputs={"image": quantize_inputs(xs, p["input"])}), None)[1]
-    deq = dequantize_outputs(stack_outputs(oq, 8, dtype=p["output"]["dtype"]), p["output"])
+    deq, form = interpret_qio_output(oq, 8, p["output"])
+    print("qio output form:", form)
     assert np.abs(deq - of).max() <= 1.01 * p["output"]["scale"]
