@@ -92,21 +92,33 @@ Three nominally identical runs on the M3 differ by up to 1.8% in p50 latency, 4.
 in p99. Those are now the detector's noise floors (`configs/regression_noise_m3.json`), and the two
 A/A comparisons raised 0 false regressions.
 
-## Energy-run slowdown: what I ruled out
+## Energy-run slowdown: ruled out, not explained
 
-`experiments/llm_conditions.py` ran bf16, Llama-1B and 4-bit Qwen as my user and as root, each with
-and without powermetrics and with all models resident. None of those reproduces a 2-3x slowdown:
-bf16 ran at 80-83 tok/s in every condition. Running as root cost about 12% for Llama and 4-bit Qwen,
-which is real but small. The difference left is that the energy runs used `--reps 1`, and the
-benchmark had no warm-up generation, so that single timed call was each model's first call after
-loading. The benchmark now does one warm-up generation per model and records the cold first call
-separately, which tests this directly.
+In the first two energy runs (Nov 30, 20:53 and 22:28) bf16 and Llama-1B decoded at 36-47 tok/s
+against 82-85 and 113-119 in the benchmark runs; 4-bit and 8-bit Qwen were unaffected. I tested
+every cause I could think of, and none of them reproduces it:
+
+* **Running as root, the powermetrics sampler, all models resident** (`experiments/llm_conditions.py`,
+  user and root, interleaved): bf16 ran at 80-83 tok/s in every condition. Root cost about 12% for
+  Llama and 4-bit Qwen, which is real but small.
+* **Cold first call:** I added a warm-up generation and recorded the cold call separately. Cold
+  first calls ran at normal speed (bf16 80.5 and 83.7 tok/s), so that wasn't it either.
+
+The third energy run (Dec 1, 10:33, same command, same order) ran at benchmark speed: bf16 84.9,
+Llama 118.4 tok/s. So the slowdown is real in the first two runs, gone in the third, and
+unexplained. Both slow runs came late in a long session after hours of sustained load, so system
+state (heat, memory) is the leading suspect, but I haven't shown it. The slow runs' energy numbers
+stay rejected by the speed check.
+
+What the clean energy runs do show: SoC energy per token barely falls with quantization even though
+speed triples. 8-bit and 4-bit Qwen reproduce across three runs (46.8-47.9 and 41.4-41.6 mJ/token);
+bf16 has one clean run at 49.5 mJ/token. Power rises with decode speed, so a 2.9x faster model is
+only about 16% cheaper per token.
 
 ## Still open
 
 
-* Whether the cold first call explains the energy-run slowdown: confirmed only once the warm-up
-  version of the energy run shows bf16 and Llama at benchmark speed.
+* The cause of the energy-run slowdown in the first two runs (see above).
 * Core ML energy per inference moved between two runs (FP32 CPU 20.2 vs 27.9 mJ, Neural Engine 2.5 vs
   2.8 mJ), so I quote the Neural Engine advantage as 8-10x, not a single number.
 * 4-bit Qwen decode varied between runs (246 vs 208 tok/s). The slower run started right after

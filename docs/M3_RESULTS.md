@@ -58,15 +58,15 @@ FP16 contract v2: accuracy equivalence (paired CI within ±0.5 pp, agreement ≥
 
 ## On-device LLM
 
-Speed: 2 benchmark run(s), 128-token prompts, decode tok/s pooled over all reps (per-run medians in brackets). Energy: SoC energy per generated token from the --energy runs, kept only where decode in that run was within 20% of the benchmark median.
+Speed: 3 benchmark run(s), 128-token prompts, decode tok/s pooled over all reps (per-run medians in brackets). Energy: SoC energy per generated token from the --energy runs, kept only where decode in that run was within 20% of the benchmark median.
 
 | Model | Decode tok/s | Per-run medians | % of GPU peak | Perplexity | Energy mJ/tok (kept) | Energy rejected |
 |---|---|---|---|---|---|---|
-| qwen05_mlx_bf16 | 84.4 | 85, 84 | – | 22.04 | – | 55.8 (decode 36 tok/s), 32.4 (decode 43 tok/s) |
-| qwen05_mlx_8bit | 147.5 | 149, 144 | – | 22.01 | 46.8, 47.7 | – |
-| qwen05_mlx_4bit | 244.1 | 246, 208 | – | 27.30 | 41.6, 41.4 | – |
-| llama32_1b_mlx_4bit | 118.2 | 119, 113 | – | 23.72 | – | 61.8 (decode 38 tok/s), 61.5 (decode 47 tok/s) |
-| qwen05_ollama_q4km | 140.1 | 156, 130 | – | nan | 28.5, 21.9 | – |
+| qwen05_mlx_bf16 | 84.2 | 85, 84, 82 | 86%, 88% | 22.04 | 49.5 | 55.8 (decode 36 tok/s), 32.4 (decode 43 tok/s) |
+| qwen05_mlx_8bit | 147.4 | 149, 144, 147 | 79%, 84% | 22.01 | 46.8, 47.7, 47.9 | – |
+| qwen05_mlx_4bit | 244.4 | 246, 208, 246 | 61%, 74% | 27.30 | 41.6, 41.4, 41.6 | – |
+| llama32_1b_mlx_4bit | 118.4 | 119, 113, 119 | 82%, 90% | 23.72 | 64.7 | 61.8 (decode 38 tok/s), 61.5 (decode 47 tok/s) |
+| qwen05_ollama_q4km | 155.7 | 156, 130, 157 | 54%, 68% | nan | 25.8 | 28.5 (decode 116 tok/s), 21.9 (decode 124 tok/s) |
 
 ## Deployment behaviour (MobileNetV2, batch 1 unless stated)
 
@@ -108,7 +108,9 @@ _Not covered: memory-pressure behaviour and large inputs (experiments/deployment
 | root | llama32_1b_mlx_4bit | 98.8 | 94.1 | 104.5 | none |
 | root | qwen05_mlx_4bit | 206.3 | 226.5 | 218.4 | none |
 
-Root vs user, plain decode: median ratio 0.88 (running as root is not the cause).
+Root vs user, plain decode: median ratio 0.88 (running as root costs about 12%: a contributor, not the 2-3x cause).
+
+Cold first call per model (now excluded from timing by a warm-up generation): qwen05_mlx_bf16 80.5 tok/s, qwen05_mlx_8bit 134.5 tok/s, qwen05_mlx_4bit 237.2 tok/s, llama32_1b_mlx_4bit 111.1 tok/s, qwen05_ollama_q4km 143.9 tok/s, qwen05_mlx_bf16 83.7 tok/s, qwen05_mlx_8bit 145.8 tok/s, qwen05_mlx_4bit 250.0 tok/s, llama32_1b_mlx_4bit 120.2 tok/s, qwen05_ollama_q4km 159.1 tok/s.
 
 ## Regression detector: A/A noise on this machine
 

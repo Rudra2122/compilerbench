@@ -294,7 +294,8 @@ def main(argv=None):
                 st["run_medians"].append(float(np.median(reps)))
                 st["ppl"] = g(v, "perplexity", "value") or st["ppl"]
                 # only runs that measured a GPU peak: older runs divided GPU decode by the CPU-thread peak
-                bw = g(v, "summary", L, "bandwidth", "pct_of_measured_peak") if d.get("gpu_read_peak") else None
+                man = load_json(r.parent / "manifest.json") or {}
+                bw = g(v, "summary", L, "bandwidth", "pct_of_measured_peak") if man.get("gpu_read_peak") else None
                 if bw:
                     st["bw"].append(bw)
         for r, d in energy_runs:
