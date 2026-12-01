@@ -43,6 +43,10 @@ if [[ "${ENERGY:-1}" == 1 ]]; then
   echo "powermetrics needs root for the energy steps: enter your password once (or run with ENERGY=0)."
   sudo -v
   ( while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done ) 2>/dev/null &
+  # files written by the root energy steps must stay usable by you: repair now and on exit
+  fix_owner() { sudo -n chown -R "$(id -u):$(id -g)" runs build data configs 2>/dev/null || true; }
+  fix_owner
+  trap fix_owner EXIT
 fi
 
 # ------------------------------------------------------------------ environment

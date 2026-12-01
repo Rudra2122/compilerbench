@@ -34,11 +34,27 @@ def _fsync_dir(d: Path) -> None:
         os.close(fd)
 
 
+def _normal_ownership(fd: int) -> None:
+    """mkstemp creates 0600 files. Give them the mode a plain open() would (0666 & ~umask), and
+    when running under sudo (the powermetrics energy steps) hand them back to the invoking user;
+    otherwise a root-owned 0600 manifest locks the normal user out of the run (seen on the M3)."""
+    um = os.umask(0)
+    os.umask(um)
+    os.fchmod(fd, 0o666 & ~um)
+    uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
+    if os.geteuid() == 0 and uid and gid:
+        try:
+            os.fchown(fd, int(uid), int(gid))
+        except OSError:
+            pass
+
+
 def atomic_write_bytes(path: str | Path, data: bytes) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=f".tmp-{os.getpid()}")
     try:
+        _normal_ownership(fd)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
