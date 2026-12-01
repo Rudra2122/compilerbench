@@ -121,8 +121,8 @@
     },
     "stage6_apple": {
       "status": "complete",
-      "result_sha256": "d17e587da47091c138f1b5d4afcf9615c1bd0ed7e34789dab20f7f91e019688d",
-      "finished_unix": 1796093628.928842
+      "result_sha256": "f554f722c17d66eb10cef2f5f41e46da2ccbd4f00939cc28c7128ccfe1096556",
+      "finished_unix": 1796142021.3082838
     },
     "quant_weights": {
       "status": "complete",
@@ -228,6 +228,11 @@
       "status": "complete",
       "result_sha256": "c904c9f8aef38d72a9420c53a136fe09a527f2a0a946c4ea89a6164dd154e2d8",
       "finished_unix": 1796102126.0273988
+    },
+    "deployment": {
+      "status": "complete",
+      "result_sha256": "7f55237dceecc8b5a7f1ed80af98ec4480c2cdb0657bcae38a7c22b4a25d8c8d",
+      "finished_unix": 1796141755.1713269
     }
   }
 }

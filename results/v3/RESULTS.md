@@ -60,12 +60,12 @@ _Apple M3, 8 cores, Darwin 27.2.0; torch 2.14.0, onnxruntime 1.30.0, executorch 
 
 | Variant | Requested units | Status | Top-1 | Agree w/ fp32 | p50 | Placement evidence |
 |---|---|---|---|---|---|---|
-| `coreml_fp32_cpu` | CPU_ONLY | validated | 78.78% | 100.00% | 3.458 ms [3.425, 3.619] | unknown 0%, CPU 100% |
-| `coreml_fp16_cpu` | CPU_ONLY | failed_validation | 78.78% | 99.17% | 2.403 ms [2.328, 2.417] | unknown 0%, CPU 100% |
-| `coreml_fp16_gpu` | CPU_AND_GPU | failed_validation | 78.73% | 99.79% | 1.461 ms [1.426, 1.483] | unknown 0%, GPU 100% |
-| `coreml_fp16_ane` | CPU_AND_NE | failed_validation | 78.73% | 99.85% | 0.489 ms [0.485, 0.491] | unknown 0%, NeuralEngine 100% |
-| `coreml_fp16_all` | ALL | failed_validation | 78.73% | 99.85% | 0.488 ms [0.484, 0.491] | unknown 0%, NeuralEngine 100% |
-| `coreml_w8_all` | ALL | failed_validation | 78.83% | 98.35% | 0.411 ms [0.410, 0.413] | unknown 0%, NeuralEngine 100% |
+| `coreml_fp16_cpu` | CPU_ONLY | validated | 78.78% | 99.17% | 2.098 ms [2.094, 2.101] | unknown 0%, CPU 100% |
+| `coreml_fp32_cpu` | CPU_ONLY | validated | 78.78% | 100.00% | 3.461 ms [3.453, 3.472] | unknown 0%, CPU 100% |
+| `coreml_fp16_gpu` | CPU_AND_GPU | validated | 78.73% | 99.79% | 1.335 ms [1.334, 1.337] | unknown 0%, GPU 100% |
+| `coreml_fp16_ane` | CPU_AND_NE | validated | 78.73% | 99.85% | 0.488 ms [0.483, 0.491] | unknown 0%, NeuralEngine 100% |
+| `coreml_fp16_all` | ALL | validated | 78.73% | 99.85% | 0.489 ms [0.476, 0.490] | unknown 0%, NeuralEngine 100% |
+| `coreml_w8_all` | ALL | validated | 78.83% | 98.35% | 0.415 ms [0.414, 0.417] | unknown 0%, NeuralEngine 100% |
 
 ### Final evaluation on locked splits
 

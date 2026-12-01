@@ -1,0 +1,28 @@
+{
+  "machine": "this run's hardware (see the runs' manifests)",
+  "runs": [
+    "20261130-151005-81cb89",
+    "20261201-102351-539340",
+    "20261201-102602-4d5ec6"
+  ],
+  "max_relative_change_by_metric": {
+    "top1_pct": 0.0,
+    "latency_p50_ms": 0.01834922639722114,
+    "latency_p99_ms": 0.14463825538587816,
+    "op_time_us:QLinearAdd": 0.021739130434782927,
+    "op_time_us:ReduceMean": 0.06734693877551023,
+    "op_time_us:Reshape": 0.016666666666666607,
+    "op_time_us:Transpose": 0.0026402640264027166,
+    "size_bytes": 0.0,
+    "op_time_us:DequantizeLinear": 0.07277628032344996,
+    "agreement_vs_fp32_pct": 0.0,
+    "op_time_us:QGemm": 0.029931972789115635,
+    "latency_p90_ms": 0.0438571814399622,
+    "op_time_us:Conv": 0.003607411880621636,
+    "op_time_us:QuantizeLinear": 0.006479481641468832,
+    "correctness_passed": 0.0,
+    "op_time_us:Gemm": 0.008112724167378405,
+    "op_time_us:FusedConv": 0.008018709636244736,
+    "op_time_us:QLinearConv": 0.01095231880274894
+  }
+}
