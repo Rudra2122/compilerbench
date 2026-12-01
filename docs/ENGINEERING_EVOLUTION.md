@@ -43,8 +43,8 @@ Legend: ✅ implemented and tested in the dev container · 🟡 implemented, res
 | 28 | qnn_fp32 named as if fp32 executes | precision record with explicit unknowns; op counts vs time share separated | — | ✅ |
 | 29 | Report combines fixed filenames | identity-checked, checksum-checked, atomic publish; failed runs never overwrite | 4 tests (found and fixed a status-override bug) | ✅ |
 | 30 | No test suite | 170 Python tests + 5 frontend tests + kernel tests + hardware-gated suites + failure matrix (51/53) | docs/FAILURE_VALIDATION.md | ✅ |
-| 31 | No CI | 7 workflows (unit, integration, smoke, numerical, frontend, macOS hardware, self-hosted perf) | — | ✅ written, ⬜ not run on GitHub yet |
-| 32 | Real-device work was manual and partial | `scripts/run_m3.sh`: every M3 + AI Hub step, resumable, logged | — | ✅ script, 🟡 run it |
+| 31 | No CI | 7 workflows (unit, integration, smoke, numerical, frontend, macOS hardware, self-hosted perf) | — | ✅ written; unit/kernel/frontend jobs verified locally in a clean Python 3.11 env; run on push |
+| 32 | Real-device work was manual and partial | `scripts/run_m3.sh`: every M3 + AI Hub step, resumable, logged | — | ✅ ran end to end on the M3 (run 20261130-151005-81cb89) |
 
 ## Bugs V3 found (not in the roadmap)
 
@@ -53,3 +53,14 @@ Legend: ✅ implemented and tested in the dev container · 🟡 implemented, res
 * ORT dynamic-quantization explanation named the wrong dominant cost. RCA §1.
 * AdaRound with an element-wise-mean reconstruction loss never changed a rounding decision (the regularizer dominated); fixed by summing over channels as the reference implementations do, caught by a unit test.
 * `save_stage_result` let a payload override its own status; caught by a report test.
+
+## Bugs and wrong conclusions the M3 run found
+
+Details and numbers in docs/M3_FINDINGS.md.
+
+* QAT "beat" FP32 by 19.9 pp: the 10-class prior learned by fine-tuning, not quantization. Added an FP32 control and 10-way metrics; the quantization effect is +0.15 pp (n.s.).
+* LLM decode at 102-123% of peak: GPU traffic divided by a CPU-thread peak. Now measured against a GPU read peak.
+* LLM speed and energy taken from a single-rep energy run in which bf16/Llama ran 2-3x slow; energy sentence had its sign backwards. Now pooled from benchmark runs, energy kept only at benchmark speed and when reproduced.
+* Kernel "58.6x over scalar" compared 4 threads with 1. Dropped; bandwidth % kept.
+* FP16 contract (max |Δlogit| ≤ 0.1) failed fp16 on every engine, CPU included: it measured fp16 arithmetic. Contract v2 judges accelerator drift against fp16-on-CPU drift plus accuracy equivalence.
+* macOS-only tool and environment bugs: Apple NEON disassembly syntax and Mach-O `ltmp0` labels, plain-tar ".tar.gz" archives, ORT 1.30 calibration-method check, root-owned 0600 files from sudo steps, AI Hub zipped ONNX downloads, AI Hub's already-dequantized 8-bit outputs, Python 3.12-only f-strings in a 3.11 venv.

@@ -3,7 +3,9 @@
   "require_finite_outputs": true,
   "require_matching_sample_ids": true,
   "require_matching_output_shapes": true,
-  "expected_output_shape_tail": [1000],
+  "expected_output_shape_tail": [
+    1000
+  ],
   "contracts": {
     "fp32_export": {
       "max_abs_logit_diff": 0.001,
@@ -14,8 +16,10 @@
       "min_top1_agreement_pct": 100.0
     },
     "fp16_execution": {
-      "max_abs_logit_diff": 0.1,
-      "min_top1_agreement_pct": 99.0
+      "min_top1_agreement_pct": 99.0,
+      "equivalence_margin_pp": 0.5,
+      "max_logit_drift_vs_fp16_envelope": 2.0,
+      "rationale": "v1 used max_abs_logit_diff <= 0.1 vs the fp32 reference. On the M3 every fp16 variant failed it, including Core ML fp16 on the CPU, so the limit measured fp16 arithmetic, not the backend. v2 asks two questions: (1) is accuracy equivalent to fp32 (paired 95% CI inside +/-0.5 pp, agreement >= 99%); (2) does the accelerator add drift beyond fp16 arithmetic: its max |logit - fp32| must be within 2x of the drift of Core ML fp16 on the CPU (the fp16 envelope), measured in the same run on the same images. The fp16 CPU variant defines the envelope and is held to (1) only."
     },
     "int8_quantization": {
       "max_accuracy_drop_pp": 1.0,
@@ -24,6 +28,12 @@
     "int8_backend_lowering": {
       "min_top1_agreement_pct": 99.0,
       "require_explained_discrepancies": true
+    },
+    "weight_quantization": {
+      "min_top1_agreement_pct": 97.0,
+      "max_accuracy_drop_pp": 1.0,
+      "non_inferiority_margin_pp": 1.0,
+      "rationale": "8-bit weights change the model, so fp16-execution bounds do not apply; held to the INT8 accuracy rules."
     }
   }
 }

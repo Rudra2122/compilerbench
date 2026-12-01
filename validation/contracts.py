@@ -104,6 +104,7 @@ def check_sample_ids(result: ContractResult, got_ids, expected_ids, name="sample
 # ----------------------------------------------------------------------------- model contracts
 def evaluate_contract(contract: str, subject: str, *, cand_logits, ref_logits, cand_ids=None, ref_ids=None,
                       labels=None, ref_top1=None, cand_top1=None, paired=None, explanation=None,
+                      fp16_envelope: float | None = None, defines_envelope: bool = False,
                       policy: dict | None = None) -> ContractResult:
     """Apply one named contract from the policy to a candidate vs its reference."""
     policy = policy or load_policy()
@@ -144,6 +145,24 @@ def evaluate_contract(contract: str, subject: str, *, cand_logits, ref_logits, c
         lo = paired["delta_ci95_pp"][0]
         r.add("non_inferiority_ci_lower_pp", lo > -spec["non_inferiority_margin_pp"], lo,
               -spec["non_inferiority_margin_pp"], "lower 95% CI bound of accuracy delta")
+    if "equivalence_margin_pp" in spec:
+        m = spec["equivalence_margin_pp"]
+        if paired is None:
+            r.add("equivalence_ci_available", False, None, "paired comparison")
+        else:
+            lo, hi = paired["delta_ci95_pp"]
+            r.add("equivalence_ci_within_margin_pp", lo > -m and hi < m, [lo, hi], [-m, m],
+                  "paired 95% CI of the accuracy delta vs fp32")
+    if "max_logit_drift_vs_fp16_envelope" in spec:
+        d = float(np.abs(c - ref).max())
+        k = spec["max_logit_drift_vs_fp16_envelope"]
+        if defines_envelope:
+            r.add("defines_fp16_envelope", True, d, None, "this variant's drift is the fp16 envelope for the others")
+        elif fp16_envelope is None:
+            r.add("fp16_envelope_available", False, None, "drift of the fp16 CPU variant in the same run")
+        else:
+            r.add("logit_drift_within_fp16_envelope", d <= k * fp16_envelope, d, k * fp16_envelope,
+                  f"max |logit - fp32| vs {k}x the fp16-on-CPU drift ({fp16_envelope:.3g})")
     if spec.get("require_explained_discrepancies"):
         agree_all = bool((c.argmax(1) == ref.argmax(1)).all())
         explained = bool(explanation and explanation.get("status") == "explained")

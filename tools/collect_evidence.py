@@ -153,11 +153,39 @@ def main(argv=None):
         cpu, ane = s6["variants"].get("coreml_fp32_cpu", {}), s6["variants"].get("coreml_fp16_ane", {})
         ec = g(cpu, "energy", "energy", "metrics", "power.combined_w", "gross_mj_per_inference")
         ea = g(ane, "energy", "energy", "metrics", "power.combined_w", "gross_mj_per_inference")
-        if ec and ea and ane.get("promotion") == "validated":
-            bullets.append((f"Measured {ec / ea:.1f}x lower SoC energy per MobileNetV2 inference on the Apple Neural Engine "
-                            f"than on the M3 CPU ({ec:.2f} vs {ea:.2f} mJ, powermetrics, interval-integrated) with Core ML "
-                            f"FP16 passing its accuracy contract, and verified ANE placement from Core ML's compute plan",
-                            [src("stage6_apple")]))
+        lc, la = g(cpu, "latency", "p50_ms"), g(ane, "latency", "p50_ms")
+        env = g(s6, "variants", "coreml_fp16_cpu", "fp16_envelope_logit_drift")
+        if env:
+            md.append(f"FP16 contract v2: accuracy equivalence (paired CI within ±0.5 pp, agreement ≥ 99%) and accelerator "
+                      f"drift within 2× of fp16-on-CPU drift ({env:.3g} logits); see configs/validation_policy.json.")
+            md.append("")
+
+        def degr(name):
+            d = docs.get(name)
+            rs = (d or {}).get("runs") or []
+            if not rs:
+                return None
+            r = max(rs, key=lambda x: x.get("minutes", 0))
+            return r.get("minutes"), r.get("degradation_pct"), g(r, "telemetry", "energy", "metrics", "power.combined_w",
+                                                                 "gross_mj_per_inference")
+        s_ane, s_ort = degr("sustained_coreml_fp16_ane"), degr("sustained_ort_static_per_channel_minmax")
+        if s_ane or s_ort:
+            md += ["## Sustained load on the fanless MacBook Air", ""]
+            for lab, v in (("Core ML FP16 on the Neural Engine", s_ane), ("ONNX Runtime INT8 on the CPU", s_ort)):
+                if v:
+                    md.append(f"- {lab}: {v[0]:.0f} min, throughput degradation {v[1]:.1f}%, "
+                              f"{v[2]:.2f} mJ/inference" if v[2] else f"- {lab}: {v[0]:.0f} min, degradation {v[1]:.1f}%")
+            md.append("")
+        if ec and ea and lc and la and ane.get("promotion") == "validated":
+            text = (f"On Apple M3, Core ML FP16 on the Neural Engine ran MobileNetV2 {lc / la:.1f}x faster and used "
+                    f"{ec / ea:.1f}x less SoC energy per inference than FP32 on the CPU ({la:.2f} vs {lc:.2f} ms p50; "
+                    f"{ea:.2f} vs {ec:.2f} mJ, powermetrics) with accuracy equivalent to FP32 and Neural Engine placement "
+                    f"verified from Core ML's compute plan")
+            if s_ane and s_ort and s_ane[1] is not None and s_ort[1] is not None:
+                text += (f"; under sustained load on the fanless Air it lost {s_ane[1]:.0f}% throughput over "
+                         f"{s_ane[0]:.0f} min vs {s_ort[1]:.0f}% over {s_ort[0]:.0f} min for ONNX Runtime INT8 on the CPU")
+            bullets.append((text, [src("stage6_apple"), src("sustained_coreml_fp16_ane"),
+                                   src("sustained_ort_static_per_channel_minmax")]))
         else:
             missing.append("Core ML energy bullet: needs stage 6 with --energy-s (sudo) and a validated ANE variant")
     else:
@@ -286,10 +314,10 @@ def main(argv=None):
                "|---|---|---|---|---|---|---|"]
         for mid, st in stats.items():
             runs_txt = ", ".join("%.0f" % x for x in st["run_medians"])
-            bw_txt = ", ".join("%.0f%%" % x for x in st["bw"]) or "-"
-            kept = ", ".join("%.1f" % x["mj"] for x in st["energy"]) or "-"
+            bw_txt = ", ".join("%.0f%%" % x for x in st["bw"]) or "–"
+            kept = ", ".join("%.1f" % x["mj"] for x in st["energy"]) or "–"
             rej = ", ".join("%.1f (decode %.0f tok/s)" % (x["mj"], x["decode_in_energy_run"] or 0)
-                            for x in st["energy_rejected"]) or "-"
+                            for x in st["energy_rejected"]) or "–"
             md.append(f"| {mid} | {np.median(st['reps']):.1f} | {runs_txt} | {bw_txt} | "
                       f"{st['ppl'] or float('nan'):.2f} | {kept} | {rej} |")
         md.append("")
@@ -319,6 +347,87 @@ def main(argv=None):
             missing.append("LLM bullet: needs qwen05_mlx_bf16 and qwen05_mlx_4bit benchmark runs with >=3 reps")
     else:
         missing.append("LLM results (`python -m workloads.llm.bench`)")
+
+    # ---------------------------------------------------------------- deployment (§20, §23)
+    dep = docs.get("deployment")
+    if dep and dep.get("backends"):
+        md += ["## Deployment behaviour (MobileNetV2, batch 1 unless stated)", "",
+               "| Backend | top-1 | agree vs fp32 | max abs dlogit | warm p50 | load | first inference | peak RSS |",
+               "|---|---|---|---|---|---|---|---|"]
+        for b, r in dep["backends"].items():
+            if r.get("status") != "complete":
+                md.append(f"| {b} | {r.get('status')}: {r.get('reason') or r.get('error', '')} |||||||")
+                continue
+            a, w, c = r.get("accuracy", {}), r.get("warm", {}), g(r, "cold", "median") or {}
+            md.append(f"| {b} | {a.get('top1', float('nan')):.2f}% | {a.get('top1_agreement_vs_fp32', float('nan')):.1f}% | "
+                      f"{a.get('logit_max_abs_diff', float('nan')):.3g} | {w.get('p50_ms') or float('nan'):.3f} ms | "
+                      f"{c.get('load_s', float('nan')) * 1000:.0f} ms | {c.get('first_inference_s', float('nan')) * 1000:.0f} ms | "
+                      f"{c.get('peak_rss_bytes', float('nan')) / 2**20:.0f} MiB |")
+        md.append("")
+        bs = dep.get("batch_scaling") or {}
+        if bs:
+            md += ["Batch scaling, samples/s (completed / wall time):", "", "| Backend | bs1 | bs2 | bs4 | bs8 | bs16 |", "|---|---|---|---|---|---|"]
+            for b, r in bs.items():
+                if not isinstance(r, dict) or "1" not in {str(k) for k in r}:
+                    md.append(f"| {b} | {r.get('reason') or r.get('error', 'n/a') if isinstance(r, dict) else r} |||||")
+                    continue
+                cells = [r.get(k) or r.get(str(k)) or {} for k in (1, 2, 4, 8, 16)]
+                md.append(f"| {b} | " + " | ".join(f"{x.get('throughput_samples_per_s', 0):.0f}" if x.get("supported") else "–"
+                                                    for x in cells) + " |")
+            md.append("")
+        cc = dep.get("concurrency") or {}
+        for b, r in cc.items():
+            if "closed_loop" not in r:
+                continue
+            cl = r["closed_loop"]
+            md.append(f"- Concurrency {b}: closed loop " + ", ".join(
+                f"{w} clients {x['throughput_rps']:.0f}/s (service p50 {g(x, 'service', 'p50_ms', default=0):.2f} ms)"
+                for w, x in cl.items()) + "; open loop queue p50 " + ", ".join(
+                f"{k} {g(x, 'queue', 'p50_ms', default=0):.2f} ms" for k, x in r.get("open_loop", {}).items()))
+        for b, r in (dep.get("leak") or {}).items():
+            if r.get("available"):
+                md.append(f"- Repeated load x{len(r['rss_bytes'])} {b}: RSS {r['rss_bytes'][0] / 2**20:.0f} → "
+                          f"{r['rss_bytes'][-1] / 2**20:.0f} MiB, second-half slope "
+                          f"{r['second_half_slope_bytes_per_cycle'] / 2**10:.0f} KiB/cycle, suspected leak {r['suspected_leak']}")
+        md += ["", "_Not covered: memory-pressure behaviour and large inputs (experiments/deployment.py docstring)._", ""]
+    else:
+        missing.append("deployment experiment (`python -m experiments.deployment`)")
+
+    # ---------------------------------------------------------------- LLM energy-run slowdown
+    cond = {t: load_json(ROOT / "build" / f"llm_conditions_{t}.json") for t in ("user", "root")}
+    if any(cond.values()):
+        md += ["## Why bf16 / Llama decoded slower in the energy runs", "",
+               "| Process | Model | plain | powermetrics | all models resident | slows decode (<0.8x every rep) |",
+               "|---|---|---|---|---|---|"]
+        for t, d in cond.items():
+            for mid, r in ((d or {}).get("models") or {}).items():
+                m = r["median_tps"]
+                md.append(f"| {t} | {mid} | {m.get('plain', 0):.1f} | {m.get('powermetrics', float('nan')):.1f} | "
+                          f"{m.get('co_resident', float('nan')):.1f} | {', '.join(r['supported_causes']) or 'none'} |")
+        u, r_ = cond.get("user") or {}, cond.get("root") or {}
+        if u and r_:
+            ratios = [r_["models"][m]["median_tps"]["plain"] / u["models"][m]["median_tps"]["plain"]
+                      for m in u.get("models", {}) if m in r_.get("models", {})]
+            if ratios:
+                md.append("")
+                md.append(f"Root vs user, plain decode: median ratio {float(np.median(ratios)):.2f} "
+                          f"({'running as root slows decode' if max(ratios) < 0.8 else 'running as root is not the cause'}).")
+        md.append("")
+
+    # ---------------------------------------------------------------- A/A noise (§24)
+    aa = load_json(ROOT / "configs" / "regression_noise_m3.json")
+    if aa:
+        nz = aa.get("max_relative_change_by_metric", {})
+        top = sorted(nz.items(), key=lambda kv: -kv[1])[:8]
+        md += ["## Regression detector: A/A noise on this machine", "",
+               f"Runs: {', '.join(aa.get('runs', []))}. Largest run-to-run relative change per metric "
+               "(configs/regression_noise_m3.json; the detector's thresholds are calibrated from these):", ""]
+        md += [f"- {k}: {100 * v:.1f}%" for k, v in top]
+        if "latency_p50_ms" in nz:
+            md.append(f"- latency_p50_ms: {100 * nz['latency_p50_ms']:.1f}%")
+        md.append("")
+    else:
+        missing.append("A/A calibration (`python tools/aa_calibrate.py`)")
 
     # ---------------------------------------------------------------- holdout summary
     finals = {k: v for k, v in docs.items() if "@" in k}

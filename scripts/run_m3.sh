@@ -74,6 +74,7 @@ step stage2a        $PY stage2a_onnx.py
 step stage3         $PY stage3_quantize.py
 step stage4a        $PY stage4a_executorch.py
 step stage6         $PY stage6_apple.py
+step deployment     $PY -m experiments.deployment
 
 # ------------------------------------------------------------------ mechanisms and quantization methods
 RUN_DIR="runs/production/$(cat runs/production/CURRENT 2>/dev/null || echo not-initialized)"
@@ -111,6 +112,8 @@ step llm            $PY -m workloads.llm.bench --prompt-lens 128 1024 --gen-toke
 # ------------------------------------------------------------------ power, energy, sustained thermal (root)
 if [[ "${ENERGY:-1}" == 1 ]]; then
   step energy_coreml  sudo -E env "PATH=$PATH" $PY stage6_apple.py --energy-s 30
+  step llm_cond_user  $PY -m experiments.llm_conditions --tag user
+  step llm_cond_root  sudo -E env "PATH=$PATH" $PY -m experiments.llm_conditions --tag root
   step energy_llm     sudo -E env "PATH=$PATH" $PY -m workloads.llm.bench --prompt-lens 128 --reps 1 --energy
   step sustained_ane  sudo -E env "PATH=$PATH" $PY -m experiments.sustained_power --variant coreml_fp16_ane --minutes 1 10 30 --notes "run_m3.sh, AC power"
   step sustained_ort  sudo -E env "PATH=$PATH" $PY -m experiments.sustained_power --variant ort_static_per_channel_minmax --minutes 1 10 --notes "run_m3.sh, AC power"
@@ -137,6 +140,7 @@ final() {
   done
 }
 step final_eval     final
+step aa_calib       $PY tools/aa_calibrate.py --repeats 2
 
 # ------------------------------------------------------------------ publish and collect evidence
 step report         $PY report.py

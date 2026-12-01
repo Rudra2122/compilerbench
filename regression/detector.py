@@ -141,7 +141,14 @@ def main(argv=None):
     args = ap.parse_args(argv)
     store = Store(args.db)
     if args.cmd == "compare":
-        noise = json.loads(Path(args.noise).read_text()) if args.noise else None
+        default_noise = Path(__file__).resolve().parents[1] / "configs" / "regression_noise_m3.plain.json"
+        if args.noise:
+            noise = json.loads(Path(args.noise).read_text())
+        elif default_noise.exists():      # measured A/A noise from tools/aa_calibrate.py
+            noise = json.loads(default_noise.read_text())
+            print(f"[detector] using A/A noise from {default_noise.name}")
+        else:
+            noise = None
         res = compare(store, args.base, args.cand, noise=noise)
         for r in res["rows"]:
             if r["verdict"] not in ("no_change", "untracked"):

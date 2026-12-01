@@ -7,7 +7,7 @@ hardware, and its limits. A claim with no row is not supported by this repositor
 Status values: **V2 measured** (from `v2_baseline/results/`, M3 + AI Hub, before
 V3 validation existed); **V3 measured (dev VM)** (produced by V3 code in the
 Linux x86_64 development container: method evidence, not M3 results);
-**V3 pending M3**; **not supported**.
+**V3 measured (M3)** (run `20261130-151005-81cb89`, see docs/M3_RESULTS.md); **not supported**.
 
 ## A. Resume claims and how V3 backs them
 
@@ -16,18 +16,16 @@ performance project with a custom memory-bandwidth kernel at ~92% of M3 peak, wh
 V2 repo was a CNN quantization project. V3 adds the missing pieces as real code; the
 numbers come from running them on the M3:
 
-| Resume claim (as described in the review) | V3 implementation | Status |
+| Resume claim (as described in the review) | V3 implementation | Status after the M3 run |
 |---|---|---|
-| On-device LLM inference and power on Apple Silicon | `workloads/llm/`: MLX (bf16/8-bit/4-bit) and Ollama backends; TTFT, prefill/decode tok/s, inter-token latency, perplexity on WikiText-2, greedy agreement vs bf16, decode bandwidth utilization, SoC energy per token (powermetrics) | implemented; tested end to end on a tiny local MLX model and a fake Ollama server; **pending M3 run** |
-| Custom memory-bandwidth kernel at X% of M3 peak | `kernels/`: NEON int8 GEMV (LLM decode shape) + `cb_bandwidth_peak`, which measures the sustained peak (read/copy/scale × 1..N threads, 2 GiB buffers) and reports the kernel as % of that **measured** peak and, separately, % of the 102.4 GB/s datasheet | implemented; 1,992 kernel correctness cases pass; **pending M3 run** (x86 has no NEON) |
-| Power measurements | powermetrics collector, interval-aware energy, Core ML / LLM / sustained-load experiments | implemented; **pending M3 run** (needs root) |
+| On-device LLM inference and power on Apple Silicon | `workloads/llm/`: MLX (bf16/8-bit/4-bit) and Ollama; TTFT, decode tok/s, perplexity on WikiText-2, decode GB/s vs a measured GPU read peak, SoC energy per token | **measured**: 8-bit 1.7x and 4-bit 2.9x faster than bf16 (10 reps over 2 runs), +23.9% perplexity at 4-bit; energy only for 8-bit vs 4-bit (47 vs 41.5 mJ/token, reproduced). bf16/Llama energy rejected (ran 2-3x slow in the energy window) |
+| Custom memory-bandwidth kernel at ~92% of M3 peak | `kernels/`: NEON int8 GEMV (4096x11008) + `cb_bandwidth_peak` | **measured: 63%, not 92%.** 42.8 GB/s with 4 threads vs a measured 67.6 GB/s CPU read peak (42% of the 102.4 GB/s datasheet). The 92% line is not supported and comes off the resume |
+| Power measurements | powermetrics collector, interval-aware energy, Core ML / LLM / sustained-load experiments | **measured**: Core ML FP16 on the Neural Engine 2.48 vs 20.21 mJ per inference for FP32 on the CPU; sustained throughput loss ~6% (ANE, 30 min) vs ~23% (ORT CPU, 10 min) |
 
-`./scripts/run_m3.sh` ends with `tools/collect_evidence.py`, which writes
-`docs/RESUME_LINES.md`: resume bullets built only from measured results, each citing
-its source file, with anything unmeasured listed as "not drafted". That file replaces
-the current CompilerBench lines. **Until it exists, the old lines (especially "92% of
-peak") are not supported and should come off the resume.** Whatever percentage the M3
-produces is the number to use, even if it is lower than 92%.
+`./scripts/run_m3.sh` ends with `tools/collect_evidence.py`, which writes `docs/RESUME_LINES.md`:
+resume bullets built only from measured results, each citing its source file, with anything
+unmeasured listed as "not drafted". Corrections the run forced (QAT prior artifact, CPU-vs-GPU
+bandwidth reference, single-rep speeds, energy sign) are in `docs/M3_FINDINGS.md`.
 
 ## B. Repository claims
 

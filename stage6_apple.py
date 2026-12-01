@@ -116,6 +116,13 @@ def main(argv=None):
         from telemetry.energy import TelemetrySession
         ts = TelemetrySession.default().__enter__()
         idle = ts.measure_idle(args.idle_s)
+    # the fp16 contract compares accelerator drift with fp16-on-CPU drift: evaluate that variant first
+    fp16_names = [n for n in args.variants if VARIANTS[n][0] == "FLOAT16" and not VARIANTS[n][2]]
+    if fp16_names and "coreml_fp16_cpu" not in args.variants:
+        args.variants = ["coreml_fp16_cpu"] + list(args.variants)
+    if "coreml_fp16_cpu" in args.variants:
+        args.variants = ["coreml_fp16_cpu"] + [n for n in args.variants if n != "coreml_fp16_cpu"]
+    fp16_envelope = None
     for name in args.variants:
         prec, units, weights = VARIANTS[name]
         row = {"compute_precision": prec, "compute_units": units, "weights": weights or "float"}
@@ -132,8 +139,15 @@ def main(argv=None):
             fn = lambda x: m.predict({common.INPUT_NAME: x})[common.OUTPUT_NAME]
             res, logits, ids = common.evaluate(fn, split=args.split, limit=args.eval_limit)
             ref = common.reference_logits(args.split, ids)
-            contract = "fp32_backend_lowering" if prec == "FLOAT32" and not weights else "fp16_execution"
-            c = evaluate_contract(contract, name, cand_logits=logits, ref_logits=ref, cand_ids=ids, ref_ids=ids)
+            contract = ("fp32_backend_lowering" if prec == "FLOAT32" and not weights
+                        else "weight_quantization" if weights else "fp16_execution")
+            c = evaluate_contract(contract, name, cand_logits=logits, ref_logits=ref, cand_ids=ids, ref_ids=ids,
+                                  labels=None, ref_top1=res["vs_fp32"]["base_top1"], cand_top1=res["vs_fp32"]["cand_top1"],
+                                  paired=res["vs_fp32"], fp16_envelope=fp16_envelope,
+                                  defines_envelope=(name == "coreml_fp16_cpu"))
+            if name == "coreml_fp16_cpu":
+                fp16_envelope = res["logit_max_abs_diff"]
+                row["fp16_envelope_logit_drift"] = fp16_envelope
             t_load0 = time.perf_counter()
             ct.models.MLModel(path, compute_units=getattr(ct.ComputeUnit, units))
             row["load_s"] = time.perf_counter() - t_load0
