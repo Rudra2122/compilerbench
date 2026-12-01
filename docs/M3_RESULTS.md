@@ -55,11 +55,11 @@ Speed: 2 benchmark run(s), 128-token prompts, decode tok/s pooled over all reps 
 
 | Model | Decode tok/s | Per-run medians | % of GPU peak | Perplexity | Energy mJ/tok (kept) | Energy rejected |
 |---|---|---|---|---|---|---|
-| qwen05_mlx_bf16 | 84.4 | 85, 84 | 124%, 86% | 22.04 | - | 55.8 (decode 36 tok/s), 32.4 (decode 43 tok/s) |
-| qwen05_mlx_8bit | 147.5 | 149, 144 | 116%, 79% | 22.01 | 46.8, 47.7 | - |
-| qwen05_mlx_4bit | 244.1 | 246, 208 | 102%, 61% | 27.30 | 41.6, 41.4 | - |
-| llama32_1b_mlx_4bit | 118.2 | 119, 113 | 123%, 82% | 23.72 | - | 61.8 (decode 38 tok/s), 61.5 (decode 47 tok/s) |
-| qwen05_ollama_q4km | 140.1 | 156, 130 | 92%, 54% | nan | 28.5, 21.9 | - |
+| qwen05_mlx_bf16 | 84.4 | 85, 84 | - | 22.04 | - | 55.8 (decode 36 tok/s), 32.4 (decode 43 tok/s) |
+| qwen05_mlx_8bit | 147.5 | 149, 144 | - | 22.01 | 46.8, 47.7 | - |
+| qwen05_mlx_4bit | 244.1 | 246, 208 | - | 27.30 | 41.6, 41.4 | - |
+| llama32_1b_mlx_4bit | 118.2 | 119, 113 | - | 23.72 | - | 61.8 (decode 38 tok/s), 61.5 (decode 47 tok/s) |
+| qwen05_ollama_q4km | 140.1 | 156, 130 | - | nan | 28.5, 21.9 | - |
 
 ## Final evaluation on locked splits
 

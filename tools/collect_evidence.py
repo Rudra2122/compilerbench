@@ -231,10 +231,12 @@ def main(argv=None):
             md.append(f"- Best GEMV (4096x11008 int8, LLM MLP): {best['variant']} x{best['threads']}: {best['gbs']:.1f} GB/s = "
                       f"{best['pct_of_measured_read_peak']:.0f}% of measured peak, {best['pct_of_theoretical']} % of theoretical.")
         if best and bw.get("neon_available"):
-            bullets.append((f"Wrote an ARM NEON int8 GEMV kernel for LLM decode reaching {best['gbs']:.0f} GB/s on {chip}, "
-                            f"{best['pct_of_measured_read_peak']:.0f}% of the measured {peak:.0f} GB/s sustained memory bandwidth "
-                            f"({float(best['pct_of_theoretical']):.0f}% of the 102.4 GB/s datasheet), "
-                            f"{best['gbs'] / scalar['gbs']:.1f}x over scalar, with vector instructions verified in the disassembly",
+            nt = best.get("threads") or 1
+            bullets.append((f"Wrote a {'%d-thread ' % nt if nt > 1 else ''}ARM NEON int8 GEMV kernel "
+                            f"({best.get('shape', '').replace('mlp_', '')}, an LLM MLP shape) sustaining "
+                            f"{best['gbs']:.1f} GB/s on {chip}, {best['pct_of_measured_read_peak']:.0f}% of the measured "
+                            f"{peak:.1f} GB/s CPU read bandwidth ({float(best['pct_of_theoretical']):.0f}% of the 102.4 GB/s "
+                            f"datasheet), with vector instructions verified in the disassembly",
                             ["build/bandwidth_peak.json", "build/kernel_asm.txt"]))
         md.append("")
     else:
@@ -263,7 +265,8 @@ def main(argv=None):
                 st["reps"] += reps
                 st["run_medians"].append(float(np.median(reps)))
                 st["ppl"] = g(v, "perplexity", "value") or st["ppl"]
-                bw = g(v, "summary", L, "bandwidth", "pct_of_measured_peak")
+                # only runs that measured a GPU peak: older runs divided GPU decode by the CPU-thread peak
+                bw = g(v, "summary", L, "bandwidth", "pct_of_measured_peak") if d.get("gpu_read_peak") else None
                 if bw:
                     st["bw"].append(bw)
         for r, d in energy_runs:
