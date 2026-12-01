@@ -2,40 +2,162 @@
 
 ## Overview
 
-CompilerBench pushes PyTorch models through the main compilation and deployment paths and checks every stage against a reference, rather than trusting the tool that produced it.
+CompilerBench pushes a PyTorch model through the main compilation and deployment paths and checks every stage against a reference, instead of trusting the tool that produced it.
 
-- **v2 (current): MobileNetV2, quantized and deployed.** Static int8 post-training quantization with calibration (per-tensor vs per-channel, three range estimators), scored for real task accuracy. ExecuTorch lowering, portable kernels vs the XNNPACK delegate. On-device profiling and inference on a Snapdragon phone's Hexagon NPU through Qualcomm AI Hub.
-- **v1: TinyCNN through every compiler entry point.** `torch.export`, `torch.compile`, ONNX, TVM Relax (operator fusion shown by IR diff), ExecuTorch and LiteRT, each verified against PyTorch. Kept in [`v1_tinycnn/`](v1_tinycnn/).
+- **V3 (current): validated performance engineering.** I went back over every V2 number and asked what I could actually defend. V3 adds immutable experiment runs, correctness contracts that can fail a run, an independent ImageNetV2 holdout, an independent INT8 reference, my own compiler passes (including cross-layer equalization), AdaRound and QAT next to PTQ, NEON kernels measured against a measured bandwidth peak, an on-device LLM benchmark (MLX and Ollama: speed, perplexity, bandwidth, energy per token), Apple Silicon (Core ML) with power telemetry, regression detection, a React/TypeScript dashboard and an evidence-grounded investigator.
+- **V2: MobileNetV2, quantized and deployed.** Static INT8 PTQ with calibration experiments, ExecuTorch portable vs XNNPACK, and on-device runs on a Snapdragon Hexagon NPU through Qualcomm AI Hub.
+- **V1: TinyCNN through every compiler entry point.** `torch.export`, `torch.compile`, ONNX, TVM Relax, ExecuTorch, LiteRT. Kept in [`v1_tinycnn/`](v1_tinycnn/).
 
-## What changed from v1 to v2, and why
+> **Where V3 stands.** V3 has run end to end on my MacBook Air M3 and on a Snapdragon phone through Qualcomm AI Hub (run `20261130-151005-81cb89`). The measured numbers, each with its source file, are in [docs/M3_RESULTS.md](docs/M3_RESULTS.md), and the resume lines generated only from them are in [docs/RESUME_LINES.md](docs/RESUME_LINES.md). The run also proved several of my own conclusions wrong, which I wrote up in [docs/M3_FINDINGS.md](docs/M3_FINDINGS.md). The V2 numbers further down are kept as history.
 
-| v1 | Problem | v2 |
+## What the M3 run taught me
+
+Short version of [docs/M3_FINDINGS.md](docs/M3_FINDINGS.md):
+
+- **QAT didn't beat FP32 by 19.9 pp.** Fine-tuning a 1000-way head on 10 classes teaches the model that the other 990 never occur. Against an FP32 control trained the same way, the quantization effect is +0.15 pp (95% CI −0.21 to +0.52), not significant.
+- **My LLM bandwidth numbers were over 100% of peak** because I divided GPU traffic by a CPU-thread peak. Measured against a GPU read peak, decode runs at 54–86%.
+- **My kernel isn't at 92% of peak.** The NEON int8 GEMV reaches 42.8 GB/s, 63% of the 67.6 GB/s CPU read bandwidth I measured.
+- **AdaRound made accuracy worse** (−2.17 pp vs +0.21 pp for plain per-channel PTQ), because per-channel PTQ was already lossless here.
+- **FP16 on the Neural Engine is 7.1x faster and uses 8.1x less energy than FP32 on the CPU**, and lost about 6% throughput over 30 minutes on the fanless Air, vs about 23% in 10 minutes for ONNX Runtime INT8 on the CPU.
+- **Seven things only broke on real hardware**, from Apple's disassembly syntax to AI Hub returning 8-bit outputs already dequantized. The table is in the findings doc.
+
+## What V3 found in my own V2 work
+
+These came out of building the checks, not out of the roadmap. Details and evidence: [docs/ROOT_CAUSE_ANALYSIS.md](docs/ROOT_CAUSE_ANALYSIS.md).
+
+| Finding | How I found it | Where measured |
 |---|---|---|
-| Toy CNN, 0.05 ms per inference | At the level of per-call overhead, so latency ratios measured Python overhead, not kernels | MobileNetV2 (3.5M params, ~300 MFLOPs), a real mobile model |
-| `quantize_dynamic` | Dynamic quantization is aimed at Linear/LSTM models. On a CNN, ORT turns every Conv into `DynamicQuantizeLinear` + `ConvInteger`, which was the 6.8x slowdown | Static QDQ PTQ with calibration: per-tensor vs **per-channel**, MinMax / Percentile / Entropy |
-| Output drift only | Logit drift is not task accuracy | Top-1 on 3,925 held-out images, Δ vs fp32, prediction agreement with fp32 |
-| ExecuTorch `to_edge()` with no partitioner | Ran entirely on portable reference kernels, which was never stated | Portable vs **XNNPACK fp32** vs **XNNPACK int8**, with a delegation table |
-| CPU only | No target hardware | **Qualcomm AI Hub**: compile, quantize, profile and run inference on a Snapdragon phone, with per-layer NPU/CPU placement |
+| My V2 explanation for the dynamic-INT8 slowdown named the wrong main cost. `DynamicQuantizeLinear` is only 1–10% of the dynamic conv chain; `ConvInteger` is 87–96%, and 4–20x slower than `QLinearConv` on the same quantized input. | timed each operator alone (`experiments/dynamic_int8_breakdown.py`) | dev VM (x86, ORT 1.29) and M3 (dynamic 10.76 ms vs FP32 3.21 ms) |
+| My "torchvision eval transform" was not torchvision's: I rounded where torchvision truncates. It differs on 456 of 760 plausible Imagenette aspect ratios. | pixel-exact test against `torchvision.transforms` | any machine |
+| The graph I used to explain ORT speed (`ENABLE_EXTENDED`) was not the graph I benchmarked (`ENABLE_ALL`). On x86 the real fp32 graph is an NCHWc layout, not `FusedConv`. | one session factory for dump, profile and timing | dev VM |
+| Every single XNNPACK INT8 op, lowered alone, matches the PT2E reference within 1 LSB. That supports "rounding, not a lowering bug" for the 92% agreement, but only at operator level. | `validation/xnnpack_probe.py` | M3: probes pass; model-level agreement 90.66%, all 181 disagreements near-ties within rounding noise |
+| A latent segfault: ExecuTorch does not own the program buffer I passed it. | crashed when I reordered stage 4a | fixed |
+| Cross-layer equalization is not free on MobileNetV2: ReLU6 is not scale-invariant, so keeping the model exact needs per-channel `Min` ops that ORT runs in float (the paper swaps ReLU6 for ReLU, which changes the model). I implemented and measure both. | building CLE as a compiler pass with an equivalence check | M3: per-tensor −1.80 → +0.00 pp (exact, 5.44 ms) or −1.00 pp (ReLU, 3.12 ms) |
+| My report could publish an incomplete stage as complete if a payload still carried `"status": "complete"`. | a failure-injection test | fixed |
 
-Design rationale for every quantization choice (static vs dynamic, symmetric vs asymmetric, granularity, calibration, PTQ vs QAT) is in **[docs/QUANTIZATION.md](docs/QUANTIZATION.md)**.
+## What changed from V2 to V3
 
-## v2 pipeline
+| V2 | Problem | V3 |
+|---|---|---|
+| Reference logits loaded by filename, compared by position | a changed model, dataset or eval order silently invalidates every comparison | every run is a directory with a manifest (model, dataset and preprocessing sha256); references are matched by sample ID; stale artifacts are rejected |
+| Same images for selecting configs and reporting them | the eval set became part of development | calibration / dev / locked test split, every test-split read is logged |
+| Discrepancies printed, run still "succeeds" | 92% lowering agreement looked like a pass | correctness contracts with justified thresholds; failing variants are shown as `failed_validation` and are not promoted |
+| 100 timed calls, sorted, one session, p50/p90 | no CI, no tail, no drift, order effects | stabilizing warmup, raw ordered samples, 3 sessions, interleaved variants, bootstrap CIs, p99 only with ≥1,000 samples |
+| 356x headline | mixes delegation and quantization against a reference-kernel baseline | speedups reported per mechanism; combined number labelled as such |
+| Fastest QNN variant: latency only | accuracy never checked | quantized I/O implemented end to end with parameters read from the graph |
+| Framework passes only | "what did you implement?" | my own IR, verifier, BN folding, constant folding, DCE, Conv+activation fusion, INT8 reference, C++/NEON kernels |
+| Latency only | no energy or thermal data | powermetrics / process / memory / thermal telemetry and energy per inference (M3) |
+| Static Markdown | no history, no regression detection | SQLite metrics store, CI-based regression detector, React/TypeScript dashboard, investigator |
+| PTQ only | no evidence alternatives were considered | CLE, AdaRound, mixed precision, bias correction and PT2E QAT on the same pipeline, compared with paired statistics |
+| Imagenette val only | the reported accuracy was measured on images I had tuned on | an independent ImageNetV2 holdout for the 10 classes, locked until the final evaluation |
+| Resume described an LLM power project | not in the repo | on-device LLM benchmark (MLX, Ollama) and an int8 GEMV kernel judged against a measured bandwidth peak; resume lines generated only from measured results |
 
-**Data** (`data_prep.py`): [Imagenette](https://github.com/fastai/imagenette), 10 ImageNet classes. Each class maps to its ImageNet index, so the pretrained **1000-class** head is scored unchanged: a hit requires the 1000-way argmax to be correct. Calibration uses 256 class-balanced *train* images. Evaluation uses all 3,925 *val* images. Images are preprocessed once and cached, so every stage sees identical pixels.
+Full table with status per item: [docs/ENGINEERING_EVOLUTION.md](docs/ENGINEERING_EVOLUTION.md). What each number is allowed to claim: [docs/CLAIM_EVIDENCE.md](docs/CLAIM_EVIDENCE.md).
 
-**Stage 2a: fp32 reference + ONNX** (`stage2a_onnx.py`). Produces the PyTorch fp32 logits every later stage is compared against, then exports to ONNX with the `torch.export`-based exporter, which folds all 52 BatchNorms into their Convs. The export is verified on the full eval set.
+![dashboard on demo data](docs/evidence/dashboard_demo.png)
+*The React dashboard on synthetic demo runs (not benchmark results): regression check with CI, latency distributions, and an investigation that flags lost INT8 kernels as a hypothesis.*
 
-**Stage 3: int8 PTQ, ONNX Runtime** (`stage3_quantize.py`). Six variants: fp32, dynamic (the v1 method, kept as the baseline), static per-tensor MinMax, and static per-channel with MinMax, Percentile and Entropy calibration. For each variant the stage records top-1, Δ vs fp32, agreement with fp32, latency (p50/p90, 1 thread and all threads), model size, and **the op types ORT actually executes after graph optimization**. That last one shows *why* each variant is fast or slow instead of asserting it. The stage also measures per-channel weight-range spread on the BN-folded weights, which is the mechanism behind per-tensor's accuracy loss on MobileNetV2.
+## V3 results
 
-**Stage 4a: ExecuTorch** (`stage4a_executorch.py`). Builds three `.pte` programs: portable kernels (what v1 did), XNNPACK fp32, and XNNPACK int8 (PT2E `XNNPACKQuantizer`, per-channel, same calibration set). For each: which ops were delegated and which fell back, latency, accuracy, and a lowering check against the program's *own* PyTorch reference, so lowering bugs and quantization error are measured separately.
-
-**Stage 5: on-device, Snapdragon via Qualcomm AI Hub** (`stage5_aihub.py`). Compiles the same model for a hosted Snapdragon phone as TFLite fp32, QNN fp32 and QNN int8. The int8 model comes from AI Hub's quantize job fed *this repo's* calibration images. It is profiled on-device (latency, memory, per-layer compute unit: NPU / GPU / CPU) and run on 200 eval images **on the phone** for on-target top-1. Every number links to the AI Hub job that produced it.
-
-## Results
-
-Generated by `report.py` from `results/*.json`. Nothing in this section is hand-typed.
+Generated by `report.py` from one verified run. Nothing in this section is hand-typed, and it is only written when every required stage of a production run is `complete`.
 
 <!-- RESULTS:START -->
+_Run `20261130-151005-81cb89` (production), git `e6cfe27791`, model sha `eda7b2188fde`, dataset sha `f8a38de776e7`. Test-split note: previously_inspected: V2 selected configurations on all of val._
+
+### fp32 reference (MobileNetV2, Imagenette dev split, 1000-way head)
+
+_Apple M3, 8 cores, Darwin 27.2.0; torch 2.14.0, onnxruntime 1.30.0, executorch 1.5.1_
+
+| Path | Top-1 [95% CI] | Top-5 | Images | Max \|Δlogit\| vs PyTorch | Contract |
+|---|---|---|---|---|---|
+| PyTorch eager | 78.78% [77.0, 80.5] | 95.92% | 1937 | – | – |
+| ONNX Runtime | 78.78% [77.0, 80.5] | 95.92% | 1937 | 3.6e-05 | passed |
+
+### Stage 3: int8 PTQ with ONNX Runtime (CPU)
+
+_Apple M3, 8 cores, Darwin 27.2.0; torch 2.14.0, onnxruntime 1.30.0, executorch 1.5.1_
+
+Calibration: 256 requested / 1024 cached train images. Eval split: `dev`. Latency: interleaved rounds, randomized order, pool of 32 calibration images; p50 with 95% block-bootstrap CI.
+
+| Variant | Top-1 | Δ vs fp32 [95% CI] | Agrees w/ fp32 | Status | p50 1T | p50 defaultT | Size | Kernels ORT runs (1T) |
+|---|---|---|---|---|---|---|---|---|
+| `fp32` | 78.78% | +0.00 pp [0.0, 0.0] | 100.00% | validated | 9.231 ms [9.212, 9.249], p99 9.958 (1.00x) | 3.211 ms [3.182, 3.244], p99 4.814 (1.00x) | 14.2 MB | 45 FusedConv, 7 Conv |
+| `dynamic` | 77.54% | -1.24 pp [-2.5, 0.1] | 88.44% | failed_validation | 12.302 ms [12.281, 12.348], p99 12.821 (0.75x) | 10.763 ms [10.672, 10.800], p99 12.941 (0.30x) | 3.7 MB | 52 ConvInteger, 52 DynamicQuantizeLinear, 1 DynamicQuantizeMatMul |
+| `static_per_tensor_minmax` | 77.59% | -1.19 pp [-2.4, 0.1] | 87.35% | failed_validation | 3.118 ms [3.117, 3.119], p99 3.211 (2.96x) | 1.180 ms [1.160, 1.186], p99 2.221 (2.72x) | 3.8 MB | 52 QLinearConv, 10 QLinearAdd, 1 QGemm, 2 QuantizeLinear, 2 DequantizeLinear |
+| `static_per_channel_minmax` | 78.99% | +0.21 pp [-0.7, 1.1] | 92.72% | validated | 3.137 ms [3.135, 3.140], p99 3.445 (2.94x) | 1.188 ms [1.164, 1.196], p99 2.217 (2.70x) | 4.0 MB | 52 QLinearConv, 10 QLinearAdd, 1 QGemm, 2 QuantizeLinear, 2 DequantizeLinear |
+| `static_per_channel_percentile` | 77.65% | -1.14 pp [-2.1, -0.2] | 92.00% | failed_validation | 3.128 ms [3.126, 3.131], p99 3.188 (2.95x) | 1.189 ms [1.155, 1.198], p99 2.224 (2.70x) | 4.0 MB | 52 QLinearConv, 10 QLinearAdd, 1 QGemm, 2 QuantizeLinear, 2 DequantizeLinear |
+| `static_per_channel_entropy` | 75.01% | -3.77 pp [-5.0, -2.6] | 89.57% | failed_validation | 3.132 ms [3.130, 3.133], p99 3.359 (2.95x) | 1.171 ms [1.163, 1.185], p99 2.167 (2.74x) | 4.0 MB | 52 QLinearConv, 10 QLinearAdd, 1 QGemm, 2 QuantizeLinear, 2 DequantizeLinear |
+
+Per-channel weight range spread (BN-folded): median 32.9x depthwise vs 5.1x pointwise; worst `node_Conv_811` 2207x (0.06 of 127 levels for its smallest channel under one per-tensor scale).
+
+### Stage 4a: ExecuTorch, portable vs XNNPACK (CPU)
+
+_Apple M3, 8 cores, Darwin 27.2.0; torch 2.14.0, onnxruntime 1.30.0, executorch 1.5.1_
+
+Threadpool: 4 threads.
+
+| Program | Delegated / fallback ops | Top-1 (n) | vs own ref: agree, disagreements beyond rounding noise | Lowering status | p50 | .pte |
+|---|---|---|---|---|---|---|
+| `portable_fp32` | 0 / 205 | 82.00% (100) | 100.00%, 0/0 (–) | validated | 417.110 ms [416.649, 417.540] | 14.2 MB |
+| `xnnpack_fp32` | 204 / 1 | 78.78% (1937) | 100.00%, 0/0 (–) | validated | 2.541 ms [2.533, 2.552] | 14.0 MB |
+| `xnnpack_int8` | 365 / 1 | 78.06% (1937) | 90.66%, 0/181 (explained) | failed_validation | 1.171 ms [1.167, 1.176] | 3.8 MB |
+
+Speedups by mechanism (p50 ratios): delegation (portable → XNNPACK fp32) 164.1x; precision (XNNPACK fp32 → int8, same backend) 2.17x **(int8 lowering not validated)**; combined 356x (mixes both, not a headline).
+
+Common-subset accuracy (same 100 images for every program): `portable_fp32` 82.0%, `xnnpack_fp32` 82.0%, `xnnpack_int8` 76.0%
+
+### Stage 5: on-device, Qualcomm AI Hub (Samsung Galaxy S24 (Family)), 500 `dev` images
+
+| Variant | Status | On-device p50 | Units (layers) | Top-1 vs local fp32 (same images) | Δ [95% CI] | Agree | Non-inferior | Jobs |
+|---|---|---|---|---|---|---|---|---|
+| `tflite_fp32` | complete | 0.379 ms | NPU 70 | 79.00% vs 79.00% | +0.00 [0.0, 0.0] | 99.8% | True | [compile](https://workbench.aihub.qualcomm.com/jobs/jp8dko0k5/) [profile](https://workbench.aihub.qualcomm.com/jobs/jgkwkz7wg/) [inference](https://workbench.aihub.qualcomm.com/jobs/jgj68x2vp/) |
+| `qnn_fp32` | complete | 0.372 ms | NPU 102 | 79.00% vs 79.00% | +0.00 [0.0, 0.0] | 99.8% | True | [compile](https://workbench.aihub.qualcomm.com/jobs/jprm7k20g/) [profile](https://workbench.aihub.qualcomm.com/jobs/jp8dkomk5/) [inference](https://workbench.aihub.qualcomm.com/jobs/jpvyn31rp/) |
+| `qnn_int8` | complete | 0.235 ms | NPU 104 | 79.80% vs 79.00% | +0.80 [-1.0, 2.6] | 92.6% | False | [compile_onnx](https://workbench.aihub.qualcomm.com/jobs/jgndw2lkp/) [quantize](https://workbench.aihub.qualcomm.com/jobs/jp2qz80rp/) [compile](https://workbench.aihub.qualcomm.com/jobs/jgndw29qp/) [profile](https://workbench.aihub.qualcomm.com/jobs/jp2qz87qp/) [inference](https://workbench.aihub.qualcomm.com/jobs/jpe0n94vg/) |
+| `qnn_int8_qio` | complete | 0.191 ms | NPU 102 | 79.80% vs 79.00% | +0.80 [-1.0, 2.6] | 93.4% | False | [compile](https://workbench.aihub.qualcomm.com/jobs/jpx8zvm85/) [profile](https://workbench.aihub.qualcomm.com/jobs/jpykyen0g/) [inference](https://workbench.aihub.qualcomm.com/jobs/jp3lrkxmp/) |
+
+Quantized I/O vs float I/O (same weights): argmax agreement 96.00%, max difference 9.00 output steps.
+
+
+### Stage 6: Apple Silicon (Core ML)
+
+_Apple M3, 8 cores, Darwin 27.2.0; torch 2.14.0, onnxruntime 1.30.0, executorch 1.5.1_
+
+| Variant | Requested units | Status | Top-1 | Agree w/ fp32 | p50 | Placement evidence |
+|---|---|---|---|---|---|---|
+| `coreml_fp16_cpu` | CPU_ONLY | validated | 78.78% | 99.17% | 2.098 ms [2.094, 2.101] | unknown 0%, CPU 100% |
+| `coreml_fp32_cpu` | CPU_ONLY | validated | 78.78% | 100.00% | 3.461 ms [3.453, 3.472] | unknown 0%, CPU 100% |
+| `coreml_fp16_gpu` | CPU_AND_GPU | validated | 78.73% | 99.79% | 1.335 ms [1.334, 1.337] | unknown 0%, GPU 100% |
+| `coreml_fp16_ane` | CPU_AND_NE | validated | 78.73% | 99.85% | 0.488 ms [0.483, 0.491] | unknown 0%, NeuralEngine 100% |
+| `coreml_fp16_all` | ALL | validated | 78.73% | 99.85% | 0.489 ms [0.476, 0.490] | unknown 0%, NeuralEngine 100% |
+| `coreml_w8_all` | ALL | validated | 78.83% | 98.35% | 0.415 ms [0.414, 0.417] | unknown 0%, NeuralEngine 100% |
+
+### Final evaluation on locked splits
+
+Run once, after every configuration choice was made on the dev split. `holdout` is ImageNetV2 (independent of the pretrained weights and of every decision here); `test` is the other half of Imagenette val, which V2 had already looked at.
+
+| Stage | Split | Variant | n | Top-1 | Δ vs fp32 [95% CI] | Agrees w/ fp32 | Non-inferior |
+|---|---|---|---|---|---|---|---|
+| stage3_quantize | holdout | `fp32` | 208 | 53.37% | +0.00 [0.0, 0.0] | 100.0% | True |
+| stage3_quantize | holdout | `static_per_channel_minmax` | 208 | 53.85% | +0.48 [-1.9, 2.9] | 83.7% | False |
+| stage3_quantize | holdout | `static_per_tensor_minmax` | 208 | 52.40% | -0.96 [-4.3, 2.4] | 82.7% | False |
+| stage3_quantize | test | `fp32` | 1988 | 78.82% | +0.00 [0.0, 0.0] | 100.0% | True |
+| stage3_quantize | test | `static_per_channel_minmax` | 1988 | 78.62% | -0.20 [-1.3, 0.8] | 91.3% | False |
+| stage3_quantize | test | `static_per_tensor_minmax` | 1988 | 77.57% | -1.26 [-2.5, 0.0] | 87.8% | False |
+| stage4a_executorch | holdout | `xnnpack_fp32` | 208 | 53.37% | +0.00 [0.0, 0.0] | 100.0% | True |
+| stage4a_executorch | holdout | `xnnpack_int8` | 208 | 53.37% | +0.00 [-2.9, 2.9] | 84.6% | False |
+| stage4a_executorch | test | `xnnpack_fp32` | 1988 | 78.82% | +0.00 [0.0, 0.0] | 100.0% | True |
+| stage4a_executorch | test | `xnnpack_int8` | 1988 | 78.17% | -0.65 [-1.8, 0.5] | 89.0% | False |
+| stage6_apple | holdout | `coreml_fp16_ane` | 208 | 53.37% | +0.00 [0.0, 0.0] | 99.5% | True |
+| stage6_apple | holdout | `coreml_w8_all` | 208 | 52.40% | -0.96 [-2.4, 0.0] | 96.2% | False |
+| stage6_apple | test | `coreml_fp16_ane` | 1988 | 78.87% | +0.05 [0.0, 0.2] | 99.9% | True |
+| stage6_apple | test | `coreml_w8_all` | 1988 | 78.52% | -0.30 [-0.8, 0.2] | 98.4% | True |
+
+<!-- RESULTS:END -->
+
+## V2 results (historical, recorded before V3 validation)
+
+These are the V2 numbers as they were generated. Known issues, found by V3: the preprocessing was not exactly torchvision's; the ORT kernel column comes from a different optimization level than the timing; XNNPACK INT8's 8% disagreement with its own reference was unexplained; the 356.5x mixes two mechanisms; portable FP32 accuracy is on 100 images vs 3,925 for the others; `qnn_int8_qio` has no accuracy. Raw files: [`v2_baseline/results/`](v2_baseline/results/).
+
 ### fp32 reference (MobileNetV2, Imagenette val, 1000-way head)
 
 _Apple M3, 8 cores, Darwin 27.0.0; torch 2.14.0, onnxruntime 1.30.0, executorch 1.5.1_
@@ -83,61 +205,100 @@ XNNPACK threadpool: 4 threads. Batch 1.
 | `qnn_int8` | 0.214 ms | NPU 105 | 77.50% (200) | 77.50% | 96.00% | [compile_onnx](https://workbench.aihub.qualcomm.com/jobs/jgk21v8vg/) [quantize](https://workbench.aihub.qualcomm.com/jobs/j5qln0vep/) [compile](https://workbench.aihub.qualcomm.com/jobs/jg9zr07vp/) [profile](https://workbench.aihub.qualcomm.com/jobs/jp1n92klg/) [inference](https://workbench.aihub.qualcomm.com/jobs/jpvl8q8m5/) |
 | `qnn_int8_qio` | 0.184 ms | NPU 103 | – | – | – | [compile](https://workbench.aihub.qualcomm.com/jobs/jgnz40jmg/) [profile](https://workbench.aihub.qualcomm.com/jobs/jprlr6zep/) |
 
-<!-- RESULTS:END -->
+## What changed from V1 to V2, and why
+
+| v1 | Problem | v2 |
+|---|---|---|
+| Toy CNN, 0.05 ms per inference | At the level of per-call overhead, so latency ratios measured Python overhead, not kernels | MobileNetV2 (3.5M params, ~300 MFLOPs), a real mobile model |
+| `quantize_dynamic` | Dynamic quantization is aimed at Linear/LSTM models. On a CNN, ORT turns every Conv into `DynamicQuantizeLinear` + `ConvInteger`, which was the 6.8x slowdown | Static QDQ PTQ with calibration: per-tensor vs **per-channel**, MinMax / Percentile / Entropy |
+| Output drift only | Logit drift is not task accuracy | Top-1 on 3,925 held-out images, Δ vs fp32, prediction agreement with fp32 |
+| ExecuTorch `to_edge()` with no partitioner | Ran entirely on portable reference kernels, which was never stated | Portable vs **XNNPACK fp32** vs **XNNPACK int8**, with a delegation table |
+| CPU only | No target hardware | **Qualcomm AI Hub**: compile, quantize, profile and run inference on a Snapdragon phone, with per-layer NPU/CPU placement |
+
+Design rationale for every quantization choice (static vs dynamic, symmetric vs asymmetric, granularity, calibration, PTQ vs QAT) is in **[docs/QUANTIZATION.md](docs/QUANTIZATION.md)**.
+
+Design rationale for every quantization choice is in **[docs/QUANTIZATION.md](docs/QUANTIZATION.md)**.
+
+## Pipeline
+
+**Data** (`data_prep.py`): [Imagenette](https://github.com/fastai/imagenette), 10 ImageNet classes. Each class maps to its ImageNet index, so the pretrained **1000-class** head is scored unchanged: a hit requires the 1000-way argmax to be correct. Calibration uses 256 class-balanced *train* images. In V2, evaluation used all 3,925 *val* images; in V3, val is split by a hash of each sample ID into a **dev** half (every selection decision) and a locked **test** half (final evaluation only, every read logged). Images are preprocessed once with torchvision's exact eval transform and published as a hashed cache generation, so every stage sees identical pixels and can prove it.
+
+**Stage 2a: fp32 reference + ONNX** (`stage2a_onnx.py`). Produces the PyTorch fp32 logits every later stage is compared against, then exports to ONNX with the `torch.export`-based exporter, which folds all 52 BatchNorms into their Convs. The export is checked by the `fp32_export` contract on the dev split, and the reference is saved with its sample IDs into the run.
+
+**Stage 3: int8 PTQ, ONNX Runtime** (`stage3_quantize.py`). Six variants: fp32, dynamic (the v1 method, kept as the baseline), static per-tensor MinMax, and static per-channel with MinMax, Percentile and Entropy calibration. For each variant the stage records top-1, Δ vs fp32, agreement with fp32, latency (interleaved, with CIs, 1 thread and default threads), model size, an ORT profiler trace, and **the op types ORT actually executes under the same session config that was timed**. That last one shows *why* each variant is fast or slow instead of asserting it. The stage also measures per-channel weight-range spread on the BN-folded weights, which is the mechanism behind per-tensor's accuracy loss on MobileNetV2.
+
+**Stage 4a: ExecuTorch** (`stage4a_executorch.py`). Builds three `.pte` programs: portable kernels (what v1 did), XNNPACK fp32, and XNNPACK int8 (PT2E `XNNPACKQuantizer`, per-channel, same calibration set). For each: which ops were delegated and which fell back, latency, accuracy, and a lowering check against the program's *own* PyTorch reference, so lowering bugs and quantization error are measured separately. V3 adds operator-level XNNPACK probes and a margin analysis, and the INT8 lowering only counts as validated if every disagreement is explained.
+
+**Stage 5: on-device, Snapdragon via Qualcomm AI Hub** (`stage5_aihub.py`). Compiles the same model for a hosted Snapdragon phone as TFLite fp32, QNN fp32 and QNN int8. The int8 model comes from AI Hub's quantize job fed *this repo's* calibration images. It is profiled on-device (latency, memory, per-layer compute unit: NPU / GPU / CPU) and run on eval images **on the phone** for on-target top-1 (V2: 200 images; V3: a stratified sample, default 500, with paired CIs and a non-inferiority check). V3 also runs the quantized-I/O variant for accuracy. Jobs are recorded in a resumable ledger and every number links to the AI Hub job that produced it.
+
+**Stage 6: Apple Silicon** (`stage6_apple.py`, new in V3). Core ML at FP32 and FP16 on CPU, GPU, Neural Engine and ALL, plus int8-weight Core ML. Accuracy goes through the same contracts. Placement comes from Core ML's compute plan (what Core ML plans, not a hardware trace). With powermetrics it adds energy per inference for a sustained window.
 
 ## Reproduce
 
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt -r requirements-analytics.txt
 
-make all        # data download (~330 MB), stages 2a, 3, 4a, then report -> README
-                # stage 4a portable kernels are slow by design; they're scored on 100 images
-
-# on-device stage (needs a Qualcomm ID + API token from aihub.qualcomm.com -> Settings)
-qai-hub configure --api_token <TOKEN>
-python stage5_aihub.py --list-devices
-make aihub      # default device: "Samsung Galaxy S24 (Family)"; override with --device
-
-make smoke      # whole local pipeline on random weights + random images, no downloads (checks plumbing only)
+make m3            # everything that needs the M3 + AI Hub, resumable (docs/RUNBOOK.md)
+make test           # 170 tests, no hardware needed
+make all            # data -> new run -> stages 2a, 3, 4a -> report
+make apple          # Core ML on the Mac; `make apple-energy` adds powermetrics (sudo)
+make aihub          # Snapdragon via Qualcomm AI Hub (token required)
+make analysis       # sensitivity, mixed precision, calibration checks, bias correction
+make kernels-bench  # C++ kernels vs matched bandwidth; `tools/inspect_asm.sh` shows the vector instructions
+make llm            # on-device LLM benchmark (MLX + Ollama); `make llm-energy` adds powermetrics
+make adaround qat cle   # the quantization methods beyond PTQ
+make final-eval     # once: the locked ImageNetV2 holdout
+make dashboard      # ingest the run and open http://localhost:8765 (React build is committed; `make frontend` rebuilds it)
+make smoke          # whole pipeline on random weights/images in an isolated smoke run (plumbing only)
 ```
 
-ExecuTorch releases are built against one specific torch version; `requirements.txt` pins a matching pair (torch 2.14.0 / executorch 1.5.1). Change them together or the import fails (see v1 Engineering Note 4).
+Full order of operations, including the one-time locked test-split evaluation: [docs/RUNBOOK.md](docs/RUNBOOK.md). ExecuTorch releases are built against one torch version; `requirements.txt` pins a matching pair (torch 2.14.0 / executorch 1.5.1).
 
 ## Repository structure
 
 ```
 compilerbench/
-├── common.py               # model, data, calibration/eval splits, latency + accuracy harness
-├── data_prep.py            # Imagenette download, fixed calib/eval caches
-├── stage2a_onnx.py         # fp32 reference logits + ONNX export/verification
-├── stage3_quantize.py      # ORT PTQ: dynamic vs static, per-tensor vs per-channel, calibrators
-├── stage4a_executorch.py   # ExecuTorch portable vs XNNPACK fp32 vs XNNPACK int8
-├── stage5_aihub.py         # Qualcomm AI Hub: compile / quantize / profile / on-device inference
-├── report.py               # results/*.json -> results/RESULTS.md + README results section
-├── Makefile
-├── docs/QUANTIZATION.md    # quantization design decisions
-├── results/                # JSON per stage (committed); artifacts/ and data/ are gitignored
-└── v1_tinycnn/             # original TinyCNN pipeline, IR dumps and artifacts (run from inside that folder)
+├── common.py, data_prep.py, stage2a_onnx.py, stage3_quantize.py, stage4a_executorch.py,
+│   stage5_aihub.py, stage6_apple.py, report.py     # the pipeline (V2 stages, V3 underneath)
+├── orchestration/   runs + manifests, verified dataset cache, AI Hub job orchestration, atomic writes
+├── validation/      contracts, accuracy statistics, layerwise compare, error localization, XNNPACK probes
+├── quantization/    INT8 reference, entropy reference, sensitivity / mixed precision / bias correction / CLE, AdaRound, QAT
+├── compiler/        SSA IR, verifier, pass manager, BN fold, constant fold, DCE, Conv+act fusion, cross-layer equalization
+├── kernels/         scalar / autovec / NEON / tiled / threaded C++ kernels, int8 GEMV, bandwidth peak, tests, benchmark
+├── backends/        the single ONNX Runtime session factory
+├── benchmarks/      latency harness, statistics, load/concurrency/cold start, compiler-pass benchmark
+├── telemetry/       powermetrics, process, memory, thermal collectors; energy integration
+├── experiments/     dynamic INT8 breakdown, sustained power/thermal
+├── workloads/llm/   on-device LLM benchmark: MLX and Ollama backends, perplexity, bandwidth, energy per token
+├── scripts/         run_m3.sh: every M3 + AI Hub step, resumable
+├── tools/           failure matrix, evidence collector (M3_RESULTS.md, RESUME_LINES.md), asm inspection
+├── regression/      regression detector
+├── analytics/       metrics store, ingestion, FastAPI service, React/TypeScript dashboard (dashboard-react/ -> dashboard/dist/)
+├── analytics_agent/ investigator, tools, evidence validator, labelled scenarios
+├── tests/           unit, failure, compiler, integration, analytics, performance, hardware
+├── configs/         validation and regression policies, dataset lock
+├── docs/            runbook, root-cause analyses, claim evidence, methodology, limitations, evidence/
+├── v2_baseline/     V2 results as generated
+└── v1_tinycnn/      original TinyCNN pipeline
 ```
 
 ## Tech stack
 
 | Layer | Technology |
 |---|---|
-| Model / export | PyTorch 2.14, torch.export, torch.compile, torchvision MobileNetV2 |
-| Interchange | ONNX, ONNX Runtime 1.30 |
-| Quantization | ORT static QDQ PTQ, PT2E + XNNPACKQuantizer (torchao), Qualcomm AI Hub quantize job |
-| Compiler | TVM Relax (v1) |
-| On-device runtimes | ExecuTorch 1.5 (portable, XNNPACK), LiteRT (v1), QNN on Snapdragon via Qualcomm AI Hub |
+| Model / export | PyTorch 2.14, torch.export, torchvision MobileNetV2 |
+| Interchange / CPU runtime | ONNX, ONNX Runtime 1.30 |
+| Quantization | ORT static QDQ PTQ, PT2E + XNNPACKQuantizer, AI Hub quantize job, Core ML weight quantization |
+| Compiler | my passes on an SSA IR (V3), TVM Relax (V1) |
+| Runtimes | ExecuTorch 1.5 (portable, XNNPACK), Core ML, QNN on Snapdragon via AI Hub, LiteRT (V1) |
+| Kernels | C++17, ARM NEON intrinsics, CMake |
+| LLM | MLX / mlx-lm, Ollama (llama.cpp, Metal) |
+| Telemetry / analytics | powermetrics, psutil, SQLite, FastAPI, React + TypeScript (Vite) |
 
 ## Limitations
 
-- PTQ only: no QAT, cross-layer equalization, bias correction or AdaRound. See [docs/QUANTIZATION.md §6–7](docs/QUANTIZATION.md) for where each would come in.
-- Accuracy is on Imagenette (10 ImageNet classes, 1000-way head), so read the Δ vs fp32 rather than the absolute top-1.
-- Laptop latency is Python-binding wall clock at batch 1. On-device latency is AI Hub's profiler measurement.
-- The on-device int8 model is quantized by AI Hub's quantizer, not ORT's, so stage 3 and stage 5 int8 rows are different quantizers on the same calibration data.
-- TVM (v1) still targets generic `llvm` CPU only.
+The list that matters is [docs/REMAINING_LIMITATIONS.md](docs/REMAINING_LIMITATIONS.md). The top one: the V3 measurements come from `run_m3.sh`, which has not run yet.
 
 ---
 

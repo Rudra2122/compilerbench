@@ -1,0 +1,172 @@
+{
+  "shapes": {
+    "stem_3x3_s2": {
+      "1T": {
+        "p50_ms": {
+          "fp32_conv": 0.334041,
+          "dql_only": 0.0375985,
+          "convinteger_preq": 2.0602270000000003,
+          "dynamic_full": 2.350512,
+          "qlinearconv_static": 0.541426
+        },
+        "unsupported": {},
+        "session_config": {
+          "opt_level": "all",
+          "intra_op_threads": 1,
+          "inter_op_threads": 1,
+          "sequential": true,
+          "providers": [
+            "CPUExecutionProvider"
+          ],
+          "allow_spinning": null,
+          "sha256": "1b432c26d173b709bca03c18c7183c00faa9047c68892f5433d28cc84ebf79f0"
+        },
+        "decomposition_ms": {
+          "range_estimation_and_quantize": 0.0375985,
+          "integer_conv": 2.0602270000000003,
+          "rescale_and_glue_residual": 0.2526864999999998
+        },
+        "convinteger_vs_qlinearconv": 3.805186673709797,
+        "dynamic_over_fp32": 7.036597303923771
+      }
+    },
+    "expand_pw_24to144_56": {
+      "1T": {
+        "p50_ms": {
+          "fp32_conv": 0.42505950000000003,
+          "dql_only": 0.025432,
+          "convinteger_preq": 1.7685765,
+          "dynamic_full": 1.9405105,
+          "qlinearconv_static": 0.12156349999999999
+        },
+        "unsupported": {},
+        "session_config": {
+          "opt_level": "all",
+          "intra_op_threads": 1,
+          "inter_op_threads": 1,
+          "sequential": true,
+          "providers": [
+            "CPUExecutionProvider"
+          ],
+          "allow_spinning": null,
+          "sha256": "1b432c26d173b709bca03c18c7183c00faa9047c68892f5433d28cc84ebf79f0"
+        },
+        "decomposition_ms": {
+          "range_estimation_and_quantize": 0.025432,
+          "integer_conv": 1.7685765,
+          "rescale_and_glue_residual": 0.14650200000000013
+        },
+        "convinteger_vs_qlinearconv": 14.548581605498361,
+        "dynamic_over_fp32": 4.565267921314545
+      }
+    },
+    "depthwise_144_56": {
+      "1T": {
+        "p50_ms": {
+          "fp32_conv": 0.416481,
+          "dql_only": 0.13286599999999998,
+          "convinteger_preq": 4.7614205,
+          "dynamic_full": 5.122669500000001,
+          "qlinearconv_static": 0.233544
+        },
+        "unsupported": {},
+        "session_config": {
+          "opt_level": "all",
+          "intra_op_threads": 1,
+          "inter_op_threads": 1,
+          "sequential": true,
+          "providers": [
+            "CPUExecutionProvider"
+          ],
+          "allow_spinning": null,
+          "sha256": "1b432c26d173b709bca03c18c7183c00faa9047c68892f5433d28cc84ebf79f0"
+        },
+        "decomposition_ms": {
+          "range_estimation_and_quantize": 0.13286599999999998,
+          "integer_conv": 4.7614205,
+          "rescale_and_glue_residual": 0.2283830000000009
+        },
+        "convinteger_vs_qlinearconv": 20.387680694001986,
+        "dynamic_over_fp32": 12.299887629927898
+      }
+    },
+    "project_pw_144to32_28": {
+      "1T": {
+        "p50_ms": {
+          "fp32_conv": 0.0719,
+          "dql_only": 0.0308725,
+          "convinteger_preq": 0.2707495,
+          "dynamic_full": 0.312507,
+          "qlinearconv_static": 0.026864
+        },
+        "unsupported": {},
+        "session_config": {
+          "opt_level": "all",
+          "intra_op_threads": 1,
+          "inter_op_threads": 1,
+          "sequential": true,
+          "providers": [
+            "CPUExecutionProvider"
+          ],
+          "allow_spinning": null,
+          "sha256": "1b432c26d173b709bca03c18c7183c00faa9047c68892f5433d28cc84ebf79f0"
+        },
+        "decomposition_ms": {
+          "range_estimation_and_quantize": 0.0308725,
+          "integer_conv": 0.2707495,
+          "rescale_and_glue_residual": 0.010884999999999978
+        },
+        "convinteger_vs_qlinearconv": 10.078525163787969,
+        "dynamic_over_fp32": 4.3464116828929065
+      }
+    },
+    "late_pw_960to160_7": {
+      "1T": {
+        "p50_ms": {
+          "fp32_conv": 0.0882855,
+          "dql_only": 0.015823499999999997,
+          "convinteger_preq": 0.4295105,
+          "dynamic_full": 0.4468765,
+          "qlinearconv_static": 0.0296265
+        },
+        "unsupported": {},
+        "session_config": {
+          "opt_level": "all",
+          "intra_op_threads": 1,
+          "inter_op_threads": 1,
+          "sequential": true,
+          "providers": [
+            "CPUExecutionProvider"
+          ],
+          "allow_spinning": null,
+          "sha256": "1b432c26d173b709bca03c18c7183c00faa9047c68892f5433d28cc84ebf79f0"
+        },
+        "decomposition_ms": {
+          "range_estimation_and_quantize": 0.015823499999999997,
+          "integer_conv": 0.4295105,
+          "rescale_and_glue_residual": 0.0015425000000000022
+        },
+        "convinteger_vs_qlinearconv": 14.497510674565001,
+        "dynamic_over_fp32": 5.061720214531265
+      }
+    }
+  },
+  "hardware": {
+    "machine": "x86_64",
+    "system": "Linux 6.18.44-fc-v880",
+    "processor": "x86_64",
+    "cpu_count": 2
+  },
+  "versions": {
+    "python": "3.13.18",
+    "numpy": "2.5.3",
+    "torch": "2.14.0",
+    "torchvision": "0.29.0",
+    "torchao": "0.18.0",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.29.0",
+    "executorch": "1.5.1",
+    "coremltools": "9.0",
+    "pillow": "12.3.0"
+  }
+}

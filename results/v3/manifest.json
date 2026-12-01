@@ -1,0 +1,238 @@
+{
+  "run_id": "20261130-151005-81cb89",
+  "mode": "production",
+  "created_unix": 1796073005.81485,
+  "git_commit": "e6cfe277912194f48910e59cee99651f44318abc",
+  "git_dirty": false,
+  "model_id": "torchvision.mobilenet_v2:IMAGENET1K_V1",
+  "model_sha256": "eda7b2188fde25ed6bdfcbe55f9d1c3615726a45dda74fbad87e8a3f2d33a9c7",
+  "dataset_sha256": "f8a38de776e7714fa86c8b3c9718aa749bad0810425a63e2f79c61604ca06d56",
+  "cache_generation": "20261130T150953-c79ad841",
+  "preprocessing_sha256": "722adb0c4bc7ca88bd4337a7e2720c82479475bd66eeec10a05db387b21c0d7d",
+  "dataset_splits": {
+    "calib": {
+      "n": 1024,
+      "ids_sha256": "3cc91985cb30ab19fbf2f73c2045a3ea9260fc0dc062da7b0a16c8e2f9ceb570"
+    },
+    "dev": {
+      "n": 1937,
+      "ids_sha256": "44844f1e14a5f25f96ae4fbe8b86a8ba2384436ffb57f0e9c4b390bce5ae1562"
+    },
+    "test": {
+      "n": 1988,
+      "ids_sha256": "13f2694fbce0bd1a1c8eb45ea2d568639511c0e2e927078888fefc57737e81ec"
+    },
+    "qat_train": {
+      "n": 2000,
+      "ids_sha256": "e1691621c6e4d96f7a8174869f60847d42b25c7ef4743a406d51c1a3f236f8b5"
+    },
+    "holdout": {
+      "n": 208,
+      "ids_sha256": "1c546a8801438862d859d6f9687ad3ce0fbbf879a53cc50e49ec52051a1c5d7f"
+    }
+  },
+  "test_independence": "previously_inspected: V2 selected configurations on all of val",
+  "hardware": {
+    "machine": "arm64",
+    "system": "Darwin 27.2.0",
+    "processor": "arm",
+    "cpu_count": 8,
+    "chip": "Apple M3",
+    "p_cores": "4",
+    "e_cores": "4",
+    "mem_bytes": "17179869184",
+    "on_ac_power": true
+  },
+  "runtime_versions": {
+    "python": "3.11.18",
+    "numpy": "2.4.6",
+    "torch": "2.14.0",
+    "torchvision": "0.29.0",
+    "torchao": "0.18.0",
+    "onnx": "1.23.0",
+    "onnxruntime": "1.30.0",
+    "executorch": "1.5.1",
+    "qai-hub": "0.56.0",
+    "coremltools": "9.0",
+    "pillow": "12.3.0"
+  },
+  "benchmark_config": {
+    "n_calib_cached": 1024
+  },
+  "references": {
+    "dev": {
+      "logits_sha256": "4f48fdcbe93e0371bfcdf01b06dfab68fb13f66add7ac38da9d5ca5e4d791687",
+      "array_sha256": "2fffbff342362496700e102fb40539daee75ccc1891f2c151bf21bdc55244c85",
+      "ids_sha256": "44844f1e14a5f25f96ae4fbe8b86a8ba2384436ffb57f0e9c4b390bce5ae1562",
+      "n": 1937,
+      "shape": [
+        1937,
+        1000
+      ],
+      "model_sha256": "eda7b2188fde25ed6bdfcbe55f9d1c3615726a45dda74fbad87e8a3f2d33a9c7",
+      "dataset_sha256": "f8a38de776e7714fa86c8b3c9718aa749bad0810425a63e2f79c61604ca06d56",
+      "mode": "production",
+      "created_unix": 1796101797.260024
+    },
+    "test": {
+      "logits_sha256": "df0d33c70d4efd52c2225aeaf741ff4d899696fd5524d88397c2a5a047d1526f",
+      "array_sha256": "570fa0b1e9816ac85e8e55f4cef8233576c0191b43c2796732fa9b1a1b15baff",
+      "ids_sha256": "13f2694fbce0bd1a1c8eb45ea2d568639511c0e2e927078888fefc57737e81ec",
+      "n": 1988,
+      "shape": [
+        1988,
+        1000
+      ],
+      "model_sha256": "eda7b2188fde25ed6bdfcbe55f9d1c3615726a45dda74fbad87e8a3f2d33a9c7",
+      "dataset_sha256": "f8a38de776e7714fa86c8b3c9718aa749bad0810425a63e2f79c61604ca06d56",
+      "mode": "production",
+      "created_unix": 1796101829.798517
+    },
+    "holdout": {
+      "logits_sha256": "639056f7a5fed671cb4f943f3979125772984c1152b56a976583684a6cece542",
+      "array_sha256": "a0d549575460b2421fffc9dc3684d0af0ab42e877a6c0fdc4837c073a9052cdb",
+      "ids_sha256": "1c546a8801438862d859d6f9687ad3ce0fbbf879a53cc50e49ec52051a1c5d7f",
+      "n": 208,
+      "shape": [
+        208,
+        1000
+      ],
+      "model_sha256": "eda7b2188fde25ed6bdfcbe55f9d1c3615726a45dda74fbad87e8a3f2d33a9c7",
+      "dataset_sha256": "f8a38de776e7714fa86c8b3c9718aa749bad0810425a63e2f79c61604ca06d56",
+      "mode": "production",
+      "created_unix": 1796101833.197773
+    }
+  },
+  "stages": {
+    "stage2a_onnx": {
+      "status": "complete",
+      "result_sha256": "822eab3197772068094eed59905b1c189711bd1fc65100f0fd213b59e161f9a4",
+      "finished_unix": 1796101868.304564
+    },
+    "stage3_quantize": {
+      "status": "complete",
+      "result_sha256": "f6e365efa7e2e0e158cb17715b802c429da9ea4d5862b40cad0110c884079637",
+      "finished_unix": 1796073431.199296
+    },
+    "stage4a_executorch": {
+      "status": "complete",
+      "result_sha256": "82e5da33c0b72af9fdd725f00239e552d2a44e9b986ad5d1a14a63b65e0046a9",
+      "finished_unix": 1796073633.83417
+    },
+    "stage6_apple": {
+      "status": "complete",
+      "result_sha256": "f554f722c17d66eb10cef2f5f41e46da2ccbd4f00939cc28c7128ccfe1096556",
+      "finished_unix": 1796142021.3082838
+    },
+    "quant_weights": {
+      "status": "complete",
+      "result_sha256": "2f04fe92b96fd23978f080a71210b94dec75144cba113a995e263867280170f3",
+      "finished_unix": 1796073689.77387
+    },
+    "quant_groups": {
+      "status": "complete",
+      "result_sha256": "3d2d2195d98ea867ea3d02650a07a5ea053ea45bb589c70f03c3fe1db43ca3e0",
+      "finished_unix": 1796073723.613058
+    },
+    "quant_sensitivity": {
+      "status": "complete",
+      "result_sha256": "88121f91055fec1ab806ae1dcf3064b188e1b0f81e8d13649a1fd5eab4bd32b7",
+      "finished_unix": 1796074444.102228
+    },
+    "quant_mixed": {
+      "status": "complete",
+      "result_sha256": "03fddd397b1b4091d7bd4e0a7cf9333232870f0b2f76be300f583df99e3d9faf",
+      "finished_unix": 1796074453.401261
+    },
+    "quant_entropy_check": {
+      "status": "complete",
+      "result_sha256": "70a3240041cb7bcab38d83ebe278e80bc34ba02ea6f576c65fae2017b55e3c16",
+      "finished_unix": 1796074691.231624
+    },
+    "quant_calib_sweep": {
+      "status": "complete",
+      "result_sha256": "7bd8d0f84a05c646580d30760c7d2051df2512d81dc8325883536279a22afda1",
+      "finished_unix": 1796077879.1153111
+    },
+    "quant_bias_correction": {
+      "status": "complete",
+      "result_sha256": "3e474f51cd9d9c9a8abbd936f0206da788028ddeb11ea0951e1e407510e90975",
+      "finished_unix": 1796077891.970625
+    },
+    "quant_cle": {
+      "status": "complete",
+      "result_sha256": "0388e8ea6cfe05dc3d5ba9e5d584414eb9f99372c546e267c23fc7e7d951ddc0",
+      "finished_unix": 1796077948.425617
+    },
+    "quant_adaround": {
+      "status": "complete",
+      "result_sha256": "779e452e5c23c60e724e267bc2e6da67732b268e6f808bb28cc4e563f9c02c00",
+      "finished_unix": 1796082861.37136
+    },
+    "quant_qat": {
+      "status": "complete",
+      "result_sha256": "a1f721f759f370d18be56690997a5d1001098f37819782ac81e44a9be0bd3e78",
+      "finished_unix": 1796092953.62027
+    },
+    "sustained_coreml_fp16_ane": {
+      "status": "complete",
+      "result_sha256": "23346b4a244bc92cc9003f6deef24ac29bc94c1c7fe4da2265afe953daf4441e",
+      "finished_unix": 1796096348.254796
+    },
+    "sustained_ort_static_per_channel_minmax": {
+      "status": "complete",
+      "result_sha256": "6f673f704a57a597eb0241de0287075bf98f52ffb576e0f158f2c11997bcfeda",
+      "finished_unix": 1796097087.774113
+    },
+    "quant_qat_fp32_control": {
+      "status": "complete",
+      "result_sha256": "dd13f3cced089a7298799b3bd572631df973b746874ec5394a7709c4fdd145a7",
+      "finished_unix": 1796099178.3057868
+    },
+    "quant_qat_comparison": {
+      "status": "complete",
+      "result_sha256": "38ddcfc15f67421755e089d1588d892396bcdb65ad243273ca1012dcbda93e99",
+      "finished_unix": 1796099181.869096
+    },
+    "stage5_aihub": {
+      "status": "complete",
+      "result_sha256": "e537c0c2866ba66756c19fa3feff2215ec2d416cc0f1d177e599c0f4f7f2f1f6",
+      "finished_unix": 1796139638.5517728
+    },
+    "stage3_quantize@holdout": {
+      "status": "complete",
+      "result_sha256": "941fa1af06e4225fc82a2d748f44b281a54975f5c0e8b03fae3ed7b9df165719",
+      "finished_unix": 1796101886.3292959
+    },
+    "stage4a_executorch@holdout": {
+      "status": "complete",
+      "result_sha256": "fdb462cd1b2686979225f37412190d782318d2a6f484e75a0ad1e199478e97b8",
+      "finished_unix": 1796101924.192723
+    },
+    "stage6_apple@holdout": {
+      "status": "complete",
+      "result_sha256": "4486afc92caa367edd05d911df263eb9994c66e40b70c94af12127f13efddb58",
+      "finished_unix": 1796101937.092723
+    },
+    "stage3_quantize@test": {
+      "status": "complete",
+      "result_sha256": "e3520289ab162c01575850561212f4a76d69371051fa1af8f04df2692cc53380",
+      "finished_unix": 1796101983.565521
+    },
+    "stage4a_executorch@test": {
+      "status": "complete",
+      "result_sha256": "bd6937df2f4e8717c1237147bc9cdc43c639f80cbc75a9b7d58576181c8dca74",
+      "finished_unix": 1796102111.968464
+    },
+    "stage6_apple@test": {
+      "status": "complete",
+      "result_sha256": "c904c9f8aef38d72a9420c53a136fe09a527f2a0a946c4ea89a6164dd154e2d8",
+      "finished_unix": 1796102126.0273988
+    },
+    "deployment": {
+      "status": "complete",
+      "result_sha256": "7f55237dceecc8b5a7f1ed80af98ec4480c2cdb0657bcae38a7c22b4a25d8c8d",
+      "finished_unix": 1796141755.1713269
+    }
+  }
+}

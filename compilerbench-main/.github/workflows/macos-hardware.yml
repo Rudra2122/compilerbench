@@ -1,0 +1,17 @@
+name: macos-hardware
+# Real Apple Silicon checks. GitHub's macOS runners are shared VMs: use them for correctness on arm64
+# (NEON kernels, Core ML conversion + prediction), never for performance numbers or power.
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "17 6 * * 1" }]
+jobs:
+  apple-silicon:
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - run: make kernels
+      - run: CB_HARDWARE=1 python -m pytest tests/hardware/test_apple_silicon.py -m hardware -k "not powermetrics"

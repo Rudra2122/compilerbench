@@ -1,0 +1,31 @@
+{
+  "imagenette2-320.tgz": {
+    "url": "https://s3.amazonaws.com/fast-ai-imageclas/imagenette2-320.tgz",
+    "sha256": "569b4497c98db6dd29f335d1f109cf315fe127053cedf69010d047f0188e158c",
+    "recorded_unix": 1796070699.139429,
+    "note": "trust-on-first-use; commit this file so later downloads must match"
+  },
+  "imagenetv2-matched-frequency.tar.gz": {
+    "url": "https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/imagenetv2-matched-frequency.tar.gz",
+    "sha256": "f0c37fdf925916b19ea1323cd9a2208cdb6959ba2c32eef2a7fc393835c9ca7c",
+    "recorded_unix": 1796072885.619647,
+    "note": "trust-on-first-use; commit this file"
+  },
+  "imagenetv2-threshold0.7.tar.gz": {
+    "url": "https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/imagenetv2-threshold0.7.tar.gz",
+    "sha256": "32142bfe998f9cfa4141be691f6a80eeb1e27b24bd532a668eb08c26d98897a2",
+    "recorded_unix": 1796072940.536192,
+    "note": "trust-on-first-use; commit this file"
+  },
+  "imagenetv2-top-images.tar.gz": {
+    "url": "https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/imagenetv2-top-images.tar.gz",
+    "sha256": "85e4ace30f3f0d660152062254b8759dda66267b27f7ec0fd8d5768f1073a04b",
+    "recorded_unix": 1796072993.2059221,
+    "note": "trust-on-first-use; commit this file"
+  },
+  "wikitext2_test.parquet": {
+    "url": "https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-2-raw-v1/test-00000-of-00001.parquet",
+    "sha256": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+    "note": "trust-on-first-use"
+  }
+}
