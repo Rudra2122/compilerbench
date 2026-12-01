@@ -33,5 +33,6 @@ Ordered by how much they matter for what can be claimed.
     at 224x224; controlled memory pressure on an 8-16 GB laptop risks swapping the whole machine).
 14. **Compiler passes are graph-level only** (no layout transformation, scheduling or codegen).
 15. **Investigator is rule-based**; "confirmed" needs an ablation run in the store.
-16. **CI on GitHub** runs the lightweight set (torch-dependent tests skip); the full suite and the
+16. **ORT INT8 on x86 without VNNI saturates** int16 pair sums with full-range int8 weights (found by the first GitHub CI run). All M3 results are on ARM, which is exact; x86 comparisons need VNNI or reduce_range.
+17. **CI on GitHub** runs the lightweight set (torch-dependent tests skip); the full suite and the
     hardware tests run on the M3 through `run_m3.sh`.

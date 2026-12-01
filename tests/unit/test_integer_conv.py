@@ -54,12 +54,28 @@ CASES = [
 ]
 
 
-@pytest.mark.parametrize("name,cin,cout,k,stride,pad,groups,per_channel", CASES)
-def test_qlinearconv_matches_ort(name, cin, cout, k, stride, pad, groups, per_channel):
-    rng = np.random.default_rng(hash(name) % 2**32)
+def _x86_without_vnni() -> bool:
+    """ORT's u8s8 GEMM on x86 AVX2/AVX-512 without VNNI uses vpmaddubsw, which adds adjacent u8*s8
+    products into int16 with saturation. With full-range weights a pair can reach 255*127*2 = 64,770
+    and clips at 32,767, so ORT's output is wrong by tens of LSBs (ORT documents this and recommends
+    reduce_range / 7-bit weights on such CPUs). VNNI (vpdpbusd) and ARM (NEON dot product, the M3)
+    accumulate in int32 and are exact. Found when GitHub's runner (no VNNI) disagreed with the dev
+    VM and the M3 by up to 103 LSB on the same test."""
+    import platform
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        return False
+    try:
+        flags = open("/proc/cpuinfo").read()
+    except OSError:
+        return True   # unknown x86 (macOS Intel): assume the conservative case
+    return not any(f in flags for f in ("avx512_vnni", "avx_vnni"))
+
+
+def _conv_case(name, cin, cout, k, stride, pad, groups, per_channel, w_max):
+    rng = np.random.default_rng(abs(hash((name, w_max))) % 2**32)
     x_shape = (1, cin, 9, 11)
     qx = rng.integers(0, 256, size=x_shape, dtype=np.uint8)
-    w_q = rng.integers(-127, 128, size=(cout, cin // groups, k, k), dtype=np.int8)
+    w_q = rng.integers(-w_max, w_max + 1, size=(cout, cin // groups, k, k), dtype=np.int8)
     w_scale = (rng.uniform(0.001, 0.05, size=cout) if per_channel else np.full(1, 0.02)).astype(np.float32)
     x_scale, x_zp = np.float32(0.03), 7
     y_scale, y_zp = np.float32(0.4), 113
@@ -74,6 +90,20 @@ def test_qlinearconv_matches_ort(name, cin, cout, k, stride, pad, groups, per_ch
     # Exact agreement expected; tolerate 1 LSB on exact .5 ties where float32 multiply order differs.
     assert diff.max() <= 1, f"{name}: max LSB diff {diff.max()}"
     assert (diff == 0).mean() > 0.995, f"{name}: only {(diff == 0).mean():.4f} exact"
+
+
+@pytest.mark.parametrize("name,cin,cout,k,stride,pad,groups,per_channel", CASES)
+def test_qlinearconv_matches_ort(name, cin, cout, k, stride, pad, groups, per_channel):
+    """7-bit weights (|w| <= 63): a u8*s8 pair sum stays <= 32,130, so every ORT kernel is exact."""
+    _conv_case(name, cin, cout, k, stride, pad, groups, per_channel, w_max=63)
+
+
+@pytest.mark.parametrize("name,cin,cout,k,stride,pad,groups,per_channel", CASES)
+def test_qlinearconv_full_range_weights(name, cin, cout, k, stride, pad, groups, per_channel):
+    """Full-range int8 weights: exact on ARM and VNNI x86; ORT saturates int16 pair sums elsewhere."""
+    if _x86_without_vnni():
+        pytest.skip("x86 without VNNI: ORT u8s8 saturates int16 pair sums (see _x86_without_vnni)")
+    _conv_case(name, cin, cout, k, stride, pad, groups, per_channel, w_max=127)
 
 
 def test_saturation_behaves_like_relu6_clip():
