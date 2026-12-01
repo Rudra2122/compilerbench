@@ -282,10 +282,13 @@ def main(argv=None):
                "| Model | Decode tok/s | Per-run medians | % of GPU peak | Perplexity | Energy mJ/tok (kept) | Energy rejected |",
                "|---|---|---|---|---|---|---|"]
         for mid, st in stats.items():
-            md.append(f"| {mid} | {np.median(st['reps']):.1f} | {', '.join(f'{x:.0f}' for x in st['run_medians'])} | "
-                      f"{', '.join(f'{x:.0f}%' for x in st['bw']) or '–'} | {st['ppl'] or float('nan'):.2f} | "
-                      f"{', '.join(f'{x['mj']:.1f}' for x in st['energy']) or '–'} | "
-                      f"{', '.join(f'{x['mj']:.1f} (decode {x['decode_in_energy_run'] or 0:.0f} tok/s)' for x in st['energy_rejected']) or '–'} |")
+            runs_txt = ", ".join("%.0f" % x for x in st["run_medians"])
+            bw_txt = ", ".join("%.0f%%" % x for x in st["bw"]) or "-"
+            kept = ", ".join("%.1f" % x["mj"] for x in st["energy"]) or "-"
+            rej = ", ".join("%.1f (decode %.0f tok/s)" % (x["mj"], x["decode_in_energy_run"] or 0)
+                            for x in st["energy_rejected"]) or "-"
+            md.append(f"| {mid} | {np.median(st['reps']):.1f} | {runs_txt} | {bw_txt} | "
+                      f"{st['ppl'] or float('nan'):.2f} | {kept} | {rej} |")
         md.append("")
 
         def energy_ok(st):
